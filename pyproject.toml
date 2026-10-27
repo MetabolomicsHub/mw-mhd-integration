@@ -8,10 +8,11 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "beautifulsoup4>=4.15.0",
-    "mhd-model",
+    "mhd-model>=1.0.0",
     "pydantic>=2.11.7",
     "pydantic-settings>=2.10.1",
     "xmltodict>=0.15.1",
+    "jsonprofile"
 ]
 
 
@@ -70,11 +71,10 @@ ignore = [ "ANN401"]
 
 fixable = ["ALL"]
 
+[tool.uv.sources]
+jsonprofile = { git = "https://github.com/MetabolomicsHub/jsonprofile.git", subdirectory = "python" }
 
 
 [tool.importlinter]
 include_external_packages = true
 root_packages = ["mw2mhd"]
-
-[tool.uv.sources]
-mhd-model = { git = "https://github.com/MetabolomicsHub/mhd-model", rev = "test" }
