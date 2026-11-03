@@ -8,22 +8,22 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "beautifulsoup4>=4.15.0",
-    "mhd-model>=1.0.0",
-    "pydantic>=2.11.7",
+    "mhd-model>=1.0.12",
+    "pydantic>=2.14.2",
     "pydantic-settings>=2.10.1",
     "xmltodict>=0.15.1",
-    "jsonprofile"
+    "jsonprofile>=0.2.1",
 ]
 
 
 [dependency-groups]
 dev = [
-    "commitizen>=4.8.3",
-    "import-linter>=2.3",
+    "commitizen>=4.19.3",
+    "import-linter>=2.15",
     "mkdocs-material>=9.5.49",
-    "pre-commit>=4.2.0",
-    "ruff>=0.12.0",
-    "pytest>=9.0.2",
+    "pre-commit>=4.7.0",
+    "ruff>=0.17.3",
+    "pytest>=9.2.0",
     "pytest-cov>=6.2.1",
 ]
 
@@ -67,13 +67,9 @@ exclude = ["tests*", "docs*"]
 
 [tool.ruff.lint]
 extend-select = ["E4", "E7", "E9", "F", "I", "G", "SLF", "PTH", "Q", "T"]
-ignore = [ "ANN401"]
+ignore = [ "ANN401", "BLE001"]
 
 fixable = ["ALL"]
-
-[tool.uv.sources]
-jsonprofile = { git = "https://github.com/MetabolomicsHub/jsonprofile.git", subdirectory = "python" }
-
 
 [tool.importlinter]
 include_external_packages = true

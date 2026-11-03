@@ -5,7 +5,7 @@ import click
 from mw2mhd.commands.download.fetch_mw_study import fetch_mw_study
 
 
-@click.group(name="client", context_settings={"help_option_names": ["-h", "--help"]})
+@click.group(name="download", context_settings={"help_option_names": ["-h", "--help"]})
 def download_group():
     """Download resources from Metabolomics Workbench."""
 

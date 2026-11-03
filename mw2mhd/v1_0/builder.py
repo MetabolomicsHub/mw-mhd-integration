@@ -3,11 +3,12 @@ import json
 import logging
 import re
 from pathlib import Path
-from typing import Any, Generic, TypeVar, get_args
+from typing import Any, TypeVar, get_args
 
 import dateutil
 from bs4 import BeautifulSoup
 from email_validator import validate_email
+from mhd_model.cv_mapping.cv_term_suggestion import CvTermSuggestion
 from mhd_model.model.definitions import (
     MHD_MODEL_PROFILE_SCHEMA_MAP,
     MHD_MODEL_V0_1_LEGACY_PROFILE_NAME,
@@ -29,21 +30,57 @@ from mhd_model.model.v1_0.rules.managed_cv_terms import (
     MISSING_PUBLICATION_REASON,
 )
 from mhd_model.shared.base import CvTerm, KeyValue, UnitCvTerm
-from mhd_model.shared.dataset_builder import MhDatasetBuilder
-from mhd_model.shared.model import BaseMhDatasetProfile
+from mhd_model.shared.dataset_builder import BaseMhDatasetProfile, MhDatasetBuilder
 from mhd_model.shared.validation.cv_term_helper import BaseCvTermHelper
-from mhd_model.validation import select_cv_term_helper
+from pydantic import BaseModel, ConfigDict
 
 from mw2mhd.config import Mw2MhdConfiguration
 from mw2mhd.v1_0 import definitions
-from mw2mhd.v1_0.definitions import convert_to_cv_term_with_mapping, get_urn
+from mw2mhd.v1_0.definitions import get_urn
 
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T", bound=MhDatasetBaseProfile_v1_0)
 
 
-class MhdDatasetBuilder_v1_0(Generic[T]):
+class BuildContext[T: MhDatasetBaseProfile_v1_0](BaseModel):
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+    mw_study_id: str
+    mhd_id: None | str
+    cv_term_suggestion: CvTermSuggestion
+    cv_term_helper: BaseCvTermHelper
+    config: Mw2MhdConfiguration
+    mhd_builder: MhDatasetBuilder[T]
+    dataset: T
+    mw_data: dict[str, Any]
+    mhd_study: mhd_domain.Study
+    first_analysis: dict[str, Any]
+    first_analysis_id: str
+
+
+class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
+    def convert_to_cv_term_with_mapping(
+        self, group: str, val: str | dict, cv_term_suggestion: CvTermSuggestion
+    ) -> CvTerm:
+        if not val:
+            return CvTerm()
+        if isinstance(val, str):
+            cv_term = CvTerm(name=val)
+        else:
+            cv_term = CvTerm(
+                name=val.get("term") or "",
+                source=val.get("termSource") or "",
+                accession=val.get("termAccession") or "",
+            )
+        if not cv_term.name:
+            return CvTerm()
+        match = cv_term_suggestion.match_cv_term(cv_term=cv_term, group=group)
+        if match:
+            return match
+        cv_term.accession = ""
+        cv_term.source = ""
+        return cv_term
+
     def build(
         self,
         mw_study_id: str,
@@ -53,6 +90,7 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
         config: Mw2MhdConfiguration,
         cv_term_helper: None | BaseCvTermHelper = None,
         ontology_lookup_db_path: None | str = None,
+        group_cv_mapping: None | dict[str, list[str]] = None,
         target_mhd_model_schema_uri: None | str = None,
         target_mhd_model_profile_uri: None | str = None,
         **kwargs,
@@ -95,10 +133,16 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
             )
 
         #####################################################################################
-        # Select ontology term selection service (local vs OLS)
+        # Select ontology term helper and suggestion service
         #####################################################################################
-        if not cv_term_helper:
-            cv_term_helper = select_cv_term_helper(db_path=ontology_lookup_db_path)
+        cv_term_suggestion = CvTermSuggestion(
+            ontology_lookup_file_path=ontology_lookup_db_path,
+            group_cv_maps=group_cv_mapping,
+        )
+        if cv_term_helper:
+            cv_term_suggestion.cv_term_helper = cv_term_helper
+        else:
+            cv_term_helper = cv_term_suggestion.cv_term_helper
 
         repository_name = definitions.REPOSITORY_NAME
         #####################################################################################
@@ -110,8 +154,10 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
         for k, v in mwtab_analysis_data.items():
             if isinstance(v, dict):
                 technology_type = v.get("ANALYSIS", {}).get("ANALYSIS_TYPE")
-                term = definitions.convert_to_cv_term_with_mapping(
-                    "technology type", technology_type
+                term = self.convert_to_cv_term_with_mapping(
+                    "technology type",
+                    technology_type,
+                    cv_term_suggestion=cv_term_suggestion,
                 )
                 technology_types.add(term)
                 if term.get_as_string() == ms_technology.get_as_string():
@@ -120,7 +166,7 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
         analysis_list.sort()
 
         # Ensure study has MS analyses.
-        if not technology_types:
+        if not analysis_list:
             raise ValueError(f"{mw_study_id} has no MS analysis")
 
         if analysis_list and len(technology_types) > 1:
@@ -136,8 +182,6 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
         #####################################################################################
         first_analysis: dict = mwtab_analysis_data.get(analysis_id, {})
         study_section: dict[str, Any] = first_analysis.get("STUDY", {})
-        project_section: dict[str, Any] = first_analysis.get("PROJECT", {})
-        subject_section: dict[str, Any] = first_analysis.get("SUBJECT", {})
         mw_section: dict[str, Any] = first_analysis.get("METABOLOMICS WORKBENCH", {})
 
         #####################################################################################
@@ -172,6 +216,19 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
             dataset_provider,
             mhd_id,
         )
+        build_context = BuildContext(
+            mw_study_id=mw_study_id,
+            mhd_id=mhd_id,
+            dataset=dataset,
+            config=config,
+            mw_data=mw_data,
+            cv_term_suggestion=cv_term_suggestion,
+            cv_term_helper=cv_term_helper,
+            mhd_study=mhd_study,
+            mhd_builder=mhd_builder,
+            first_analysis=first_analysis,
+            first_analysis_id=analysis_id,
+        )
 
         # #####################################################################################
         # Create characteristic definition - organism, organism part, disease, cell line, cell type
@@ -179,7 +236,7 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
         characteristic_definitions: dict[
             str,
             dict[str, tuple],
-        ] = self.create_subject_characteristics(mhd_builder, subject_section, mhd_study)
+        ] = self.create_subject_characteristics(build_context)
 
         # #####################################################################################
         # Create sample collection protocol and parameter definitions
@@ -187,7 +244,7 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
         # #####################################################################################
         # analysis_data = first_analysis
         collection_protocol, collection_run_config = self.create_collection_protocol(
-            mhd_builder, first_analysis, mhd_study
+            build_context
         )
 
         # #####################################################################################
@@ -195,9 +252,7 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
         # use first analysis data to define it
         # #####################################################################################
         preparation_protocol, preparation_run_config = (
-            self.create_sample_preparation_protocol(
-                mhd_builder, first_analysis, mhd_study
-            )
+            self.create_sample_preparation_protocol(build_context)
         )
 
         # #####################################################################################
@@ -205,7 +260,7 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
         # use first analysis data to define it
         # #####################################################################################
         treatment_protocol, treatment_run_config = self.create_treatment_protocol(
-            mhd_builder, first_analysis, mhd_study
+            build_context
         )
 
         #####################################################################################
@@ -219,30 +274,23 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
         ]
         # filter if a common filter is None. e.g., filter if treatment protocol is not defined.
         mhd_assays: dict[str, mhd_domain.Assay] = self.create_assays(
-            mhd_builder,
-            mw_tab_data=mw_data,
-            mhd_study=mhd_study,
-            mw_study_id=mw_study_id,
+            build_context=build_context,
             common_protocols=common_protocols,
         )
 
         #####################################################################################
         # Add Submitter
         #####################################################################################
-        mhd_submitter, mhd_study_organization = self.create_submitter(
-            mhd_builder, study_section, mhd_study, cv_term_helper=cv_term_helper
-        )
+        mhd_submitter, mhd_study_organization = self.create_submitter(build_context)
 
         #####################################################################################
         # Create Principal Investigator and project organization.
         # If PI is also submitter, link submitter as PI
         #####################################################################################
         mhd_pi, mhd_project_organization = self.create_principal_investigator(
-            mhd_builder,
-            project_section,
-            mhd_study,
-            mhd_submitter,
-            mhd_study_organization,
+            build_context=build_context,
+            mhd_submitter=mhd_submitter,
+            mhd_study_organization=mhd_study_organization,
         )
 
         mhd_builder.link(
@@ -255,14 +303,12 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
         #####################################################################################
         # Define publication : No doi means pending status
         #####################################################################################
-        self.create_publication(mhd_builder, mhd_study, mw_study_id, project_section)
+        self.create_publication(build_context=build_context)
 
         #####################################################################################
         # Create Project and link project and Organization
         #####################################################################################
-        mhd_project = self.create_project(
-            mhd_builder, project_section, mhd_study, cv_term_helper=cv_term_helper
-        )
+        mhd_project = self.create_project(build_context=build_context)
 
         mhd_builder.link(
             mhd_project_organization,
@@ -274,15 +320,13 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
         # #####################################################################################
         # # Create MS protocols for assays
         # #####################################################################################
-        ms_run_configs = self.create_ms_protocols(
-            mhd_builder, mw_data, mhd_study, mhd_assays
-        )
+        ms_run_configs = self.create_ms_protocols(build_context, mhd_assays)
 
         # #####################################################################################
         # # Create Chromatograpy protocols for assays
         # ####################################################################################
         chromatography_run_configs = self.create_chromatography_protocols(
-            mhd_builder, mw_data, mhd_study, mhd_assays
+            build_context, mhd_assays
         )
         protocol_run_configs = {}
         for item in analysis_list:
@@ -305,20 +349,14 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
         # # Add raw and result data files
         # #####################################################################################
         # files_dict = first_analysis
-        self.process_study_files(
-            mhd_builder, mhd_study, mw_data, mhd_assays, protocol_run_configs
-        )
+        self.process_study_files(build_context, mhd_assays, protocol_run_configs)
 
         # #####################################################################################
         # # Add study factors, raw-data-files, samples, subjects, factor values.
         # #####################################################################################
         self.process_study_design(
-            mhd_builder,
-            mw_data,
-            first_analysis,
-            mhd_study,
+            build_context,
             mhd_assays,
-            mw_study_id,
             characteristic_definitions=characteristic_definitions,
             protocol_run_configs=protocol_run_configs,
         )
@@ -326,7 +364,7 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
         # #####################################################################################
         # # Add metabolites and metabolite-identifiers
         # #####################################################################################
-        self.create_reported_metabolites(mhd_builder, mw_data, mhd_study, mhd_assays)
+        self.create_reported_metabolites(build_context, mhd_assays)
 
         #####################################################################################
         # Build and save dataset
@@ -351,13 +389,12 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
         )
         return mhd_dataset
 
-    def create_publication(
-        self,
-        mhd_builder: MhDatasetBuilder,
-        mhd_study: mhd_domain.Study,
-        mw_study_id: str,
-        project_section: dict,
-    ):
+    def create_publication(self, build_context: BuildContext):
+        mw_study_id = build_context.mw_study_id
+        mhd_study = build_context.mhd_study
+        mhd_builder = build_context.mhd_builder
+        first_analysis = build_context.first_analysis
+        project_section = first_analysis.get("PROJECT", {})
         doi = project_section.get("PUBLICATION_DOI") or ""
         if doi:
             # Assumption: There is one publication in PUBLICATIONS field
@@ -501,13 +538,14 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
 
     def process_study_files(
         self,
-        mhd_builder: MhDatasetBuilder,
-        mhd_study: mhd_domain.Study,
-        mw_data: dict,
+        build_context: BuildContext,
         mhd_assays: dict[str, mhd_domain.Assay],
         protocol_run_configs: dict[str, list[mhd_domain.SampleRunConfiguration]],
     ) -> dict[str, dict[str, list[mhd_domain.RawDataFile]]]:
         data_files: dict[str, dict[str, list[mhd_domain.RawDataFile]]] = {}
+        mhd_builder = build_context.mhd_builder
+        mhd_study = build_context.mhd_study
+        mw_data = build_context.mw_data
         study_id = mhd_study.repository_identifier
         sample_file_mapping = {}
         samples = {}
@@ -731,12 +769,8 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
 
     def process_study_design(
         self,
-        mhd_builder: MhDatasetBuilder,
-        mw_tab_data: dict[str, Any],
-        first_analysis: dict[str, Any],
-        mhd_study: mhd_domain.Study,
+        build_context: BuildContext,
         mhd_assays: dict[str, mhd_domain.Assay],
-        mw_study_id: str,
         characteristic_definitions: dict[str, dict[str, tuple]],
         protocol_run_configs: dict[str, list[mhd_domain.SampleRunConfiguration]],
     ):
@@ -745,11 +779,16 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
         If raw data file and organism part are defined,  it creates nodes for them as well.
 
         Args:
-            mhd_builder (MhDatasetBuilder): graph builder
-            mw_tab_data (dict[str, Any]): mwTab content as dictionary
-            mhd_study (mhd_domain.Study): study mode
+            build_context (BuildContext): context for building the MHD dataset
             mhd_assays (dict[str, mhd_domain.Assay]): assays
+            characteristic_definitions (dict[str, dict[str, tuple]]): characteristic definitions
+            protocol_run_configs (dict[str, list[mhd_domain.SampleRunConfiguration]]): protocol run configurations
         """
+        mw_tab_data = build_context.mw_data
+        mhd_builder = build_context.mhd_builder
+        mhd_study = build_context.mhd_study
+        mw_study_id = build_context.mw_study_id
+        first_analysis = build_context.first_analysis
         analysis_list = list(mw_tab_data["analysis"].keys())
         analysis_list.sort()
         samples = {
@@ -814,8 +853,10 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
             sample_id = sample_id if sample_id.replace("-", "") else ""
 
             sample = samples.get(sample_id)
-            subject = sample_source_map.get(sample.id_)
-            if subject:
+            subject = None
+            if sample:
+                subject = sample_source_map.get(sample.id_)
+            if sample and subject:
                 subject = mhd_builder.objects[subject[0].target_ref]
             else:
                 sample_id = sample_id or f"sample-{idx:05d}"
@@ -889,8 +930,10 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
                         if result:
                             _, _, val_ = result
                         else:
-                            val_cv_term = convert_to_cv_term_with_mapping(
-                                field_type, field_value
+                            val_cv_term = self.convert_to_cv_term_with_mapping(
+                                field_type,
+                                field_value,
+                                cv_term_suggestion=build_context.cv_term_suggestion,
                             )
                             if val_cv_term:
                                 val_ = self.create_cv_term_object_from(
@@ -980,6 +1023,7 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
         first_analysis: dict[str, Any],
         mhd_study: mhd_domain.Study,
         organism_part_field: None | str,
+        cv_term_suggestion: CvTermSuggestion,
     ):
         study_id = mhd_study.repository_identifier
         analysis_data = first_analysis
@@ -1015,8 +1059,10 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
         )
         default_organism_part_value = self.create_cv_term_object(
             "characteristic-value",
-            definitions.convert_to_cv_term_with_mapping(
-                "organism part", subject_section.get("SAMPLE_SOURCE", {})
+            self.convert_to_cv_term_with_mapping(
+                "organism part",
+                subject_section.get("SAMPLE_SOURCE", {}),
+                cv_term_suggestion=cv_term_suggestion,
             ),
         )
         if default_organism_part_value:
@@ -1032,13 +1078,13 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
 
     def create_reported_metabolites(
         self,
-        mhd_builder: MhDatasetBuilder,
-        mw_tab_data: dict[str, Any],
-        mhd_study: mhd_domain.Study,
+        build_context: BuildContext,
         mhd_assays: dict[str, mhd_domain.Assay],
     ):
         reported_metabolite_names = {}
-
+        mhd_builder = build_context.mhd_builder
+        mhd_study = build_context.mhd_study
+        mw_tab_data = build_context.mw_data
         metabolites_dict = mw_tab_data.get("metabolites", {})
         metabolites: dict[str, definitions.MetaboliteIdentification] = {
             str(k): definitions.MetaboliteIdentification.model_validate(v)
@@ -1103,11 +1149,11 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
 
     def create_chromatography_protocols(
         self,
-        mhd_builder: MhDatasetBuilder,
-        mw_tab_data: dict[str, Any],
-        mhd_study: mhd_domain.Study,
+        build_context: BuildContext,
         mhd_assays: dict[str, mhd_domain.Assay],
     ):
+        mw_tab_data = build_context.mw_data
+        mhd_builder = build_context.mhd_builder
         analysis_list = list(mw_tab_data["analysis"].keys())
         analysis_list.sort()
         chromatography_protocols: dict[str, mhd_domain.Protocol] = {}
@@ -1116,8 +1162,7 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
         for analysis in analysis_list:
             analysis_data = analysis_dict.get(analysis, {})
             chromatography_protocols[analysis], _ = self.create_a_protocol(
-                mhd_builder,
-                mhd_study,
+                build_context,
                 analysis_data,
                 section_name="CHROMATOGRAPHY",
                 description_field_name="CHROMATOGRAPHY_SUMMARY",
@@ -1149,18 +1194,18 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
                     "CHROMATOGRAPHY", {}
                 )
                 configuration = self.define_protocol_parameters(
-                    mhd_builder, mhd_study, protocol, protocol_section, excludes
+                    build_context, protocol, protocol_section, excludes
                 )
                 configurations[analysis] = configuration
         return configurations
 
     def create_ms_protocols(
         self,
-        mhd_builder: MhDatasetBuilder,
-        mw_tab_data: dict[str, Any],
-        mhd_study: mhd_domain.Study,
+        build_context: BuildContext,
         mhd_assays: dict[str, mhd_domain.Assay],
     ):
+        mw_tab_data = build_context.mw_data
+        mhd_builder = build_context.mhd_builder
         analysis_list = list(mw_tab_data["analysis"].keys())
         analysis_list.sort()
         ms_protocols: dict[str, mhd_domain.Protocol] = {}
@@ -1170,8 +1215,7 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
             analysis_data = analysis_dict.get(analysis, {})
 
             ms_protocols[analysis], _ = self.create_a_protocol(
-                mhd_builder,
-                mhd_study,
+                build_context,
                 analysis_data,
                 section_name="MS",
                 description_field_name="MS_COMMENTS",
@@ -1201,20 +1245,18 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
                 protocol.parameter_definition_refs = []
                 protocol_section: dict[str, Any] = analysis_data.get("MS", {})
                 configuration = self.define_protocol_parameters(
-                    mhd_builder, mhd_study, protocol, protocol_section, excludes
+                    build_context, protocol, protocol_section, excludes
                 )
                 configurations[analysis] = configuration
         return configurations
 
-    def create_project(
-        self,
-        mhd_builder: MhDatasetBuilder,
-        project_section: dict[str, Any],
-        mhd_study: mhd_domain.Study,
-        cv_term_helper: BaseCvTermHelper,
-    ) -> mhd_domain.Project:
+    def create_project(self, build_context: BuildContext) -> mhd_domain.Project:
+        first_analysis = build_context.first_analysis
+        project_section: dict[str, Any] = first_analysis.get("PROJECT", {})
         project_title = project_section.get("PROJECT_TITLE", "")
         project_description = project_section.get("PROJECT_SUMMARY", "")
+        mhd_study = build_context.mhd_study
+        mhd_builder = build_context.mhd_builder
         project_doi = (
             project_section.get("DOI", "")
             .replace("http://dx.doi.org/", "")
@@ -1254,12 +1296,12 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
         funding_source_ror_id = project_section.get("FUNDING_SOURCE_ROR_ID", None)
         ror_id = funding_source_ror_id
         if ror_id:
-            term, _ = cv_term_helper.find_cv_term_with_accession("ror", ror_id)
+            term = build_context.cv_term_suggestion.match_cv_term(
+                CvTerm(name=ror_id, source="ror"), cv_list=["ror"]
+            )
             if term:
                 funding_source = term.name
             ror_id = term.accession if term else None
-            if ror_id and not ror_id.startswith(("http://", "https://")):
-                ror_id = cv_term_helper.get_uri(term)
 
         if funding_source and len(funding_source) > 2:
             funder = mhd_domain.Organization(
@@ -1282,12 +1324,14 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
 
     def create_principal_investigator(
         self,
-        mhd_builder: MhDatasetBuilder,
-        project_section: dict[str, Any],
-        mhd_study: mhd_domain.Study,
+        build_context: BuildContext,
         mhd_submitter: None | mhd_domain.Person,
         mhd_study_organization: None | mhd_domain.Organization,
     ) -> tuple[mhd_domain.Person, mhd_domain.Organization]:
+        mhd_study = build_context.mhd_study
+        mhd_builder = build_context.mhd_builder
+        first_analysis = build_context.first_analysis
+        project_section = first_analysis.get("PROJECT", {})
         pi_first_name = project_section.get("FIRST_NAME", "")
         pi_last_name = project_section.get("LAST_NAME", "")
         pi_full_name = " ".join([x for x in (pi_first_name, pi_last_name) if x])
@@ -1322,18 +1366,15 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
         organization_name = project_section.get("INSTITUTE", "")
         organization_address = project_section.get("ADDRESS", "")
         mhd_project_organization = None
-        if mhd_study_organization:
-            # if organization of project is same with study organization
-            # use same organization node
-            if (
-                organization_name == mhd_study_organization.name
-                or organization_address == mhd_study_organization.address
-            ):
-                mhd_project_organization = mhd_study_organization
-                # # select longest organization name
-                # mhd_project_organization.name = max(
-                #     mhd_project_organization.name, organization_name
-                # )
+        if mhd_study_organization and (
+            organization_name == mhd_study_organization.name
+            or organization_address == mhd_study_organization.address
+        ):
+            mhd_project_organization = mhd_study_organization
+            # # select longest organization name
+            # mhd_project_organization.name = max(
+            #     mhd_project_organization.name, organization_name
+            # )
 
         if not mhd_project_organization:
             mhd_project_organization = mhd_domain.Organization(
@@ -1374,17 +1415,14 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
         return emails
 
     def create_submitter(
-        self,
-        mhd_builder: MhDatasetBuilder,
-        study_section: dict[str, Any],
-        mhd_study: mhd_domain.Study,
-        cv_term_helper: BaseCvTermHelper,
+        self, build_context: BuildContext
     ) -> tuple[mhd_domain.Person, mhd_domain.Organization]:
+        first_analysis = build_context.first_analysis
+        study_section: dict[str, Any] = first_analysis.get("STUDY", {})
         submitter_first_name = study_section.get("FIRST_NAME", "")
         submitter_last_name = study_section.get("LAST_NAME", "")
         submitter_phone = study_section.get("PHONE", "")
         submitter_address = study_section.get("ADDRESS", "")
-
         submitter_full_name = " ".join(
             [x for x in (submitter_first_name, submitter_last_name) if x]
         ).strip()
@@ -1392,7 +1430,7 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
         if submitter_full_name:
             submitter_email = study_section.get("EMAIL", None)
             submitter_emails = self.parse_email(
-                mhd_study.repository_identifier, submitter_email
+                build_context.mhd_study.repository_identifier, submitter_email
             )
             identifier = (
                 submitter_emails[0].lower()
@@ -1401,35 +1439,39 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
             )
             mhd_submitter = mhd_domain.Person(
                 uri=get_urn(
-                    mhd_study.repository_identifier, mhd_domain.Person, identifier
+                    build_context.mhd_study.repository_identifier,
+                    mhd_domain.Person,
+                    identifier,
                 ),
                 full_name=submitter_full_name,
                 email_list=submitter_emails or None,
                 address_list=[submitter_address] if submitter_address else None,
                 phone_list=[submitter_phone] if submitter_phone else None,
             )
-            mhd_builder.add(mhd_submitter)
-            mhd_builder.link(
+            build_context.mhd_builder.add(mhd_submitter)
+            build_context.mhd_builder.link(
                 mhd_submitter,
                 "submits",
-                mhd_study,
+                build_context.mhd_study,
                 reverse_relationship_name="submitted-by",
             )
             organization_name = study_section.get("INSTITUTE", "")
             organization__ror_id = study_section.get("INSTITUTE_ROR_ID", "")
             ror_id = organization__ror_id or ""
             if ror_id:
-                term, _ = cv_term_helper.find_cv_term_with_accession("ror", ror_id)
+                term = build_context.cv_term_suggestion.match_cv_term(
+                    CvTerm(name=ror_id, source="ror"), cv_list=["ror"]
+                )
                 if term:
                     organization_name = term.name
                 ror_id = term.accession if term else None
-                if ror_id and not ror_id.startswith(("http://", "https://")):
-                    ror_id = cv_term_helper.get_uri(term)
+                # if ror_id and not ror_id.startswith(("http://", "https://")):
+                #     ror_id = cv_term_helper.get_uri(term)
 
             organization_address = study_section.get("ADDRESS", "")
             mhd_study_organization = mhd_domain.Organization(
                 uri=get_urn(
-                    mhd_study.repository_identifier,
+                    build_context.mhd_study.repository_identifier,
                     mhd_domain.Organization,
                     organization_name.lower(),
                 ),
@@ -1437,8 +1479,8 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
                 address=organization_address,
                 ror_id=ror_id or None,
             )
-            mhd_builder.add(mhd_study_organization)
-            mhd_builder.link(
+            build_context.mhd_builder.add(mhd_study_organization)
+            build_context.mhd_builder.link(
                 mhd_submitter,
                 "affiliated-with",
                 mhd_study_organization,
@@ -1449,15 +1491,12 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
 
     def create_assays(
         self,
-        mhd_builder: MhDatasetBuilder,
-        mw_tab_data: dict[str, Any],
-        mhd_study: mhd_domain.Study,
-        mw_study_id: str,
+        build_context: BuildContext,
         common_protocols: list[mhd_domain.Protocol],
     ):
         mhd_assays: dict[str, mhd_domain.Assay] = {}
-        analysis_list = list(mw_tab_data["analysis"].keys())
-        analysis_data_dict = mw_tab_data["analysis"]
+        analysis_list = list(build_context.mw_data["analysis"].keys())
+        analysis_data_dict = build_context.mw_data["analysis"]
         analysis_list.sort()
 
         mw_tab_file_format = self.create_cv_term_object(
@@ -1467,18 +1506,20 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
             name="mwTab",
         )
 
-        mhd_builder.add(mw_tab_file_format)
+        build_context.mhd_builder.add(mw_tab_file_format)
 
         for analysis in analysis_list:
-            file_name = f"{mw_study_id}_{analysis}.txt"
+            file_name = f"{build_context.mw_study_id}_{analysis}.txt"
             metadata_http_file_url = (
                 "https://www.metabolomicsworkbench.org/data/study_textformat_view.php"
-                f"?STUDY_ID={mw_study_id}&ANALYSIS_ID={analysis}"
+                f"?STUDY_ID={build_context.mw_study_id}&ANALYSIS_ID={analysis}"
             )
             extension = ".txt"
             metadata_file = mhd_domain.MetadataFile(
                 uri=get_urn(
-                    mhd_study.repository_identifier, mhd_domain.MetadataFile, file_name
+                    build_context.mhd_study.repository_identifier,
+                    mhd_domain.MetadataFile,
+                    file_name,
                 ),
                 name=file_name,
                 url_list=[metadata_http_file_url],
@@ -1486,25 +1527,33 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
                 format_ref=mw_tab_file_format.id_,
             )
 
-            mhd_builder.add(metadata_file)
-            mhd_builder.link(
-                mhd_study,
+            build_context.mhd_builder.add(metadata_file)
+            build_context.mhd_builder.link(
+                build_context.mhd_study,
                 "has-metadata-file",
                 metadata_file,
                 reverse_relationship_name="describes",
             )
             analysis_dict = analysis_data_dict[analysis].get("ANALYSIS", {})
-            omics_type = definitions.convert_to_cv_term_with_mapping(
-                "omics type", analysis_dict.get("OMICS_TYPE", {})
+            omics_type = self.convert_to_cv_term_with_mapping(
+                "omics type",
+                analysis_dict.get("OMICS_TYPE", {}),
+                cv_term_suggestion=build_context.cv_term_suggestion,
             )
-            assay_type = definitions.convert_to_cv_term_with_mapping(
-                "assay type", analysis_dict.get("ASSAY_TYPE", {})
+            assay_type = self.convert_to_cv_term_with_mapping(
+                "assay type",
+                analysis_dict.get("ASSAY_TYPE", {}),
+                cv_term_suggestion=build_context.cv_term_suggestion,
             )
-            technology_type = definitions.convert_to_cv_term_with_mapping(
-                "technology type", analysis_dict.get("ANALYSIS_TYPE", {})
+            technology_type = self.convert_to_cv_term_with_mapping(
+                "technology type",
+                analysis_dict.get("ANALYSIS_TYPE", {}),
+                cv_term_suggestion=build_context.cv_term_suggestion,
             )
-            measurement_type = definitions.convert_to_cv_term_with_mapping(
-                "measurement type", analysis_dict.get("MEASUREMENT_TYPE", {})
+            measurement_type = self.convert_to_cv_term_with_mapping(
+                "measurement type",
+                analysis_dict.get("MEASUREMENT_TYPE", {}),
+                cv_term_suggestion=build_context.cv_term_suggestion,
             )
             omics_type_node = self.create_cv_term_object_from(
                 type_="descriptor", cv=omics_type
@@ -1519,17 +1568,19 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
                 type_="descriptor", cv=measurement_type
             )
             if omics_type_node:
-                mhd_builder.add(omics_type_node)
+                build_context.mhd_builder.add(omics_type_node)
             if technology_type_node:
-                mhd_builder.add(technology_type_node)
+                build_context.mhd_builder.add(technology_type_node)
             if assay_type_node:
-                mhd_builder.add(assay_type_node)
+                build_context.mhd_builder.add(assay_type_node)
             if measurement_type_node:
-                mhd_builder.add(measurement_type_node)
+                build_context.mhd_builder.add(measurement_type_node)
 
             mhd_assays[analysis] = mhd_domain.Assay(
                 uri=get_urn(
-                    mhd_study.repository_identifier, mhd_domain.Assay, analysis
+                    build_context.mhd_study.repository_identifier,
+                    mhd_domain.Assay,
+                    analysis,
                 ),
                 name=file_name,
                 repository_identifier=analysis,
@@ -1544,16 +1595,16 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
                 omics_type_ref=omics_type_node.id_ if omics_type_node else None,
                 protocol_refs=[],
             )
-            mhd_builder.add(mhd_assays[analysis])
-            mhd_builder.link(
-                mhd_study,
+            build_context.mhd_builder.add(mhd_assays[analysis])
+            build_context.mhd_builder.link(
+                build_context.mhd_study,
                 "has-assay",
                 mhd_assays[analysis],
                 reverse_relationship_name="part-of",
             )
             # add study level protocols to assay
             # for protocol in common_protocols:
-            #     mhd_builder.link(
+            #     build_context.mhd_builder.link(
             #         mhd_assays[analysis],
             #         "follows",
             #         protocol,
@@ -1573,10 +1624,10 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
                     source="EDAM",
                     name="TSV",
                 )
-                mhd_builder.add(tsv_file_format)
+                build_context.mhd_builder.add(tsv_file_format)
                 result_file = mhd_domain.ResultFile(
                     uri=get_urn(
-                        mhd_study.repository_identifier,
+                        build_context.mhd_study.repository_identifier,
                         mhd_domain.ResultFile,
                         result_file_name,
                     ),
@@ -1585,20 +1636,20 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
                     extension=extension,
                     format_ref=tsv_file_format.id_,
                 )
-                mhd_builder.add(result_file)
-                mhd_builder.link(
+                build_context.mhd_builder.add(result_file)
+                build_context.mhd_builder.link(
                     metadata_file,
                     "references",
                     result_file,
                     reverse_relationship_name="referenced-in",
                 )
-                mhd_builder.link(
-                    mhd_study,
+                build_context.mhd_builder.link(
+                    build_context.mhd_study,
                     "has-result-file",
                     result_file,
                     reverse_relationship_name="created-in",
                 )
-                mhd_builder.link(
+                build_context.mhd_builder.link(
                     mhd_assays[analysis],
                     "has-result-file",
                     result_file,
@@ -1607,17 +1658,13 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
 
         return mhd_assays
 
-    def create_treatment_protocol(
-        self,
-        mhd_builder: MhDatasetBuilder,
-        analysis_data: dict[str, Any],
-        mhd_study: mhd_domain.Study,
-    ):
-        treatment_section: dict[str, Any] = analysis_data.get("TREATMENT", {})
+    def create_treatment_protocol(self, build_context: BuildContext):
+        treatment_section: dict[str, Any] = build_context.first_analysis.get(
+            "TREATMENT", {}
+        )
         treatment_protocol, _ = self.create_a_protocol(
-            mhd_builder,
-            mhd_study,
-            analysis_data,
+            build_context,
+            build_context.first_analysis,
             section_name="TREATMENT",
             description_field_name="TREATMENT_SUMMARY",
             protocol_name="treatment",
@@ -1634,22 +1681,23 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
             }
             treatment_protocol.parameter_definition_refs = []
             run_configuration = self.define_protocol_parameters(
-                mhd_builder, mhd_study, treatment_protocol, treatment_section, excludes
+                build_context,
+                treatment_protocol,
+                treatment_section,
+                excludes,
             )
 
         return treatment_protocol, run_configuration
 
     def create_sample_preparation_protocol(
-        self,
-        mhd_builder: MhDatasetBuilder,
-        analysis_data: dict[str, Any],
-        mhd_study: mhd_domain.Study,
+        self, build_context: BuildContext
     ) -> mhd_domain.Protocol:
-        sample_prep_section: dict[str, Any] = analysis_data.get("SAMPLEPREP", {})
+        sample_prep_section: dict[str, Any] = build_context.first_analysis.get(
+            "SAMPLEPREP", {}
+        )
         preparation_protocol, _ = self.create_a_protocol(
-            mhd_builder,
-            mhd_study,
-            analysis_data,
+            build_context,
+            build_context.first_analysis,
             section_name="SAMPLEPREP",
             description_field_name="SAMPLEPREP_SUMMARY",
             protocol_name="sample preparation",
@@ -1665,8 +1713,7 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
             }
             preparation_protocol.parameter_definition_refs = []
             run_configuration = self.define_protocol_parameters(
-                mhd_builder,
-                mhd_study,
+                build_context,
                 preparation_protocol,
                 sample_prep_section,
                 excludes,
@@ -1675,16 +1722,14 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
         return preparation_protocol, run_configuration
 
     def create_collection_protocol(
-        self,
-        mhd_builder: MhDatasetBuilder,
-        analysis_data: dict[str, Any],
-        mhd_study: mhd_domain.Study,
+        self, build_context: BuildContext
     ) -> mhd_domain.Protocol:
-        collection_section: dict[str, Any] = analysis_data.get("COLLECTION", {})
+        collection_section: dict[str, Any] = build_context.first_analysis.get(
+            "COLLECTION", {}
+        )
         collection_protocol, _ = self.create_a_protocol(
-            mhd_builder,
-            mhd_study,
-            analysis_data,
+            build_context,
+            build_context.first_analysis,
             section_name="COLLECTION",
             description_field_name="COLLECTION_SUMMARY",
             protocol_name="sample collection",
@@ -1701,8 +1746,7 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
             }
             collection_protocol.parameter_definition_refs = []
             run_configuration = self.define_protocol_parameters(
-                mhd_builder,
-                mhd_study,
+                build_context,
                 collection_protocol,
                 collection_section,
                 excludes,
@@ -1710,21 +1754,16 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
 
         return collection_protocol, run_configuration
 
-    def create_subject_characteristics(
-        self,
-        mhd_builder: MhDatasetBuilder,
-        subject_section: dict[str, Any],
-        mhd_study: mhd_domain.Study,
-    ) -> None:
+    def create_subject_characteristics(self, build_context: BuildContext) -> None:
         """Create characteristic definition and value from
            SUBJECT_SPECIES and TAXONOMY_ID fields in SUBJECT section
 
         Args:
-            mhd_builder (MhDatasetBuilder): graph builder
+            build_context (BuildContext): context for building the dataset
             subject_section (dict[str, Any]): SUBJECT section of mwTab as a dictinary
-            mhd_study (mhd_domain.Study): study node
+            cv_term_suggestion (CvTermSuggestion): suggestion for handling controlled vocabulary terms
         """
-
+        subject_section = build_context.first_analysis.get("SUBJECT", {})
         organism = subject_section.get("SUBJECT_SPECIES", None)
         organism_part = subject_section.get("SAMPLE_SOURCE", None)
         disease = subject_section.get("DISEASE_ASSOCIATION", None)
@@ -1791,7 +1830,7 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
 
             characteristic_definition = mhd_domain.CharacteristicDefinition(
                 uri=get_urn(
-                    mhd_study.repository_identifier,
+                    build_context.mhd_study.repository_identifier,
                     mhd_domain.CharacteristicDefinition,
                     f"{definition}/000",
                 ),
@@ -1800,18 +1839,26 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
             )
             if isinstance(terms, list):
                 for item in terms:
-                    sub_item = convert_to_cv_term_with_mapping(term_type, item)
+                    sub_item = self.convert_to_cv_term_with_mapping(term_type, item)
                     if sub_item and sub_item.name:
                         values[sub_item.name.lower()] = sub_item
             elif isinstance(terms, str):
                 values[terms.lower()] = CvTerm(name=terms)
             elif isinstance(terms, dict) and "term" in terms:
-                sub_item = convert_to_cv_term_with_mapping(term_type, terms)
+                sub_item = self.convert_to_cv_term_with_mapping(
+                    term_type,
+                    terms,
+                    cv_term_suggestion=build_context.cv_term_suggestion,
+                )
                 values[sub_item.name.lower()] = sub_item
             elif isinstance(terms, dict):
                 for k, v in terms.items():
                     if isinstance(v, dict) and "term" in v:
-                        sub_item = convert_to_cv_term_with_mapping(term_type, v)
+                        sub_item = self.convert_to_cv_term_with_mapping(
+                            term_type,
+                            v,
+                            cv_term_suggestion=build_context.cv_term_suggestion,
+                        )
                         values[k.lower()] = sub_item
             elif terms:
                 raise ValueError(f"Type is not supported: {terms}")
@@ -1841,10 +1888,10 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
             for idx, (_, _, value_node) in enumerate(
                 characteristic_definitions[term_type].values()
             ):
-                only_add_node = True if idx > 0 else False
+                only_add_node = idx > 0
                 self.add_characteristic_value(
-                    mhd_builder,
-                    mhd_study,
+                    build_context.mhd_builder,
+                    build_context.mhd_study,
                     characteristic_type,
                     characteristic_definition,
                     value_node,
@@ -1992,27 +2039,26 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
 
     def define_protocol_parameters(
         self,
-        mhd_builder: MhDatasetBuilder,
-        mhd_study: mhd_domain.Study,
+        build_context: BuildContext,
         protocol: mhd_domain.Protocol,
         protocol_section: dict[str, Any],
         excludes: list[str],
     ) -> mhd_domain.SampleRunConfiguration:
-        mw_term_mappings = definitions.get_cv_terms_mapping()
+        # (mw_term_mappings, _, _) = get_cv_terms_mapping()
         # sample_run_configurations = {}
 
         repository_id = protocol.repository_identifier
 
         configuration = mhd_domain.SampleRunConfiguration(
             uri=get_urn(
-                mhd_study.repository_identifier,
+                build_context.mhd_study.repository_identifier,
                 mhd_domain.SampleRunConfiguration,
                 repository_id,
             ),
             protocol_ref=protocol.id_,
         )
         configuration.parameter_value_refs = []
-        mhd_builder.add(configuration)
+        build_context.mhd_builder.add(configuration)
         # sample_run_configurations[protocol.repository_identifier] = configuration
         protocol_name = (
             protocol.name if ":" not in protocol.name else protocol.name.split(":")[1]
@@ -2051,11 +2097,13 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
                         accession="",
                         name=definition_name,
                     )
-                mhd_builder.add(parameter_type, use_label_for_invalid_cv_term=True)
+                build_context.mhd_builder.add(
+                    parameter_type, use_label_for_invalid_cv_term=True
+                )
                 def_id = f"{protocol.repository_identifier}:{definition_name}".lower()
                 definition = mhd_domain.ParameterDefinition(
                     uri=get_urn(
-                        mhd_study.repository_identifier,
+                        build_context.mhd_study.repository_identifier,
                         mhd_domain.ParameterDefinition,
                         def_id,
                     ),
@@ -2063,7 +2111,9 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
                     name=definition_name,
                     parameter_type_ref=parameter_type.id_,
                 )
-                mhd_builder.add(definition, use_label_for_invalid_cv_term=True)
+                build_context.mhd_builder.add(
+                    definition, use_label_for_invalid_cv_term=True
+                )
                 protocol.parameter_definition_refs.append(definition.id_)
 
                 # Define parameter value type.
@@ -2074,19 +2124,24 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
                     else "parameter-value"
                 )
 
-                if isinstance(field_val, dict):
-                    cv_term = definitions.convert_to_cv_term(
-                        protocol_section.get(field, {})
-                    )
-                    term = mw_term_mappings.get(parameter_type.name.lower(), {}).get(
-                        cv_term.name.lower()
-                    )
-                    cv_term = term or cv_term
-                else:
-                    term = mw_term_mappings.get(parameter_type.name.lower(), {}).get(
-                        field_val.lower()
-                    )
-                    cv_term = term if term else CvTerm(name=field_val)
+                # if isinstance(field_val, dict):
+                #     cv_term = definitions.convert_to_cv_term(
+                #         protocol_section.get(field, {})
+                #     )
+                #     term = mw_term_mappings.get(parameter_type.name.lower(), {}).get(
+                #         cv_term.name.lower()
+                #     )
+                #     cv_term = term[0] if term else cv_term
+                # else:
+                #     term = mw_term_mappings.get(parameter_type.name.lower(), {}).get(
+                #         field_val.lower()
+                #     )
+                #     cv_term = term if term else CvTerm(name=field_val)
+                cv_term = self.convert_to_cv_term_with_mapping(
+                    parameter_type.name.lower(),
+                    field_val,
+                    cv_term_suggestion=build_context.cv_term_suggestion,
+                )
                 field_value = self.create_cv_term_value_object(
                     type_=type_,
                     accession=cv_term.accession if cv_term else "",
@@ -2094,20 +2149,22 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
                     name=cv_term.name if cv_term else "",
                 )
                 configuration.parameter_value_refs.append(field_value.id_)
-                mhd_builder.add(field_value, use_label_for_invalid_cv_term=True)
-                mhd_builder.link(
+                build_context.mhd_builder.add(
+                    field_value, use_label_for_invalid_cv_term=True
+                )
+                build_context.mhd_builder.link(
                     definition,
                     "has-type",
                     parameter_type,
                     reverse_relationship_name="type-of",
                 )
-                mhd_builder.link(
+                build_context.mhd_builder.link(
                     protocol,
                     "has-parameter-definition",
                     definition,
                     reverse_relationship_name="used-in",
                 )
-                mhd_builder.link(
+                build_context.mhd_builder.link(
                     definition,
                     "has-instance",
                     field_value,
@@ -2117,8 +2174,7 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
 
     def create_a_protocol(
         self,
-        mhd_builder: MhDatasetBuilder,
-        mhd_study: mhd_domain.Study,
+        build_context: BuildContext,
         analysis_data: dict[str, Any],
         section_name: str,
         description_field_name: str,
@@ -2128,6 +2184,8 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
         protocol_idx: None | int = None,
         add_to_study: bool = True,
     ) -> tuple[mhd_domain.Protocol, mhd_domain.CvTermObject]:
+        mhd_builder = build_context.mhd_builder
+        mhd_study = build_context.mhd_study
         protocol_section: dict[str, Any] = analysis_data.get(section_name, {})
         protocol_type_node = None
         protocol = None
@@ -2236,9 +2294,8 @@ class MhdDatasetBuilder_v1_0(Generic[T]):
         if value and isinstance(value, list):
             value = ", ".join(value)
         unit_cv = None
-        if unit:
-            if not source or not accession:
-                unit_cv = UnitCvTerm(name=unit.name) if unit else None
+        if unit and (not source or not accession):
+            unit_cv = UnitCvTerm(name=unit.name) if unit else None
 
         if not source or not accession:
             return mhd_domain.CvTermValueObject(

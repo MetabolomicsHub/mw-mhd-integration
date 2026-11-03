@@ -1,7 +1,8 @@
-import csv
 import logging
-from importlib import resources
 
+from mhd_model.cv_mapping.cv_term_suggestion import (
+    get_cv_terms_mapping,
+)
 from mhd_model.domain_utils import get_urn as default_get_urn
 from mhd_model.model.v1_0.rules.managed_cv_terms import (
     COMMON_ASSAY_TYPES,
@@ -17,8 +18,6 @@ from mhd_model.shared.base import CvTerm
 from mhd_model.shared.dataset_builder import MhDatasetBuilder
 from mhd_model.shared.model import IdentifiableMhdModel
 from pydantic import BaseModel, ConfigDict, field_validator
-
-import mw2mhd
 
 logger = logging.getLogger(__name__)
 
@@ -233,84 +232,6 @@ COMMON_COMPOUND_IDENTIFIERS_MAP: dict[str, CvTerm] = {
     "refmet": COMMON_MOLECULAR_ENTITY_IDENTIFIERS.get("refmet"),
 }
 
-_term_mappings: dict[str, dict[str, CvTerm]] | None = None
-
-
-def get_cv_terms_mapping() -> dict[str, dict[str, CvTerm]]:
-    """loads MW term 2 MS ontology term mappings file
-
-    Returns:
-        dict[str, dict[str, CvTerm]]: dictionary of MW term name (lowercase)
-        to a CvTerm object grouped by MHD common parameter definition
-    """
-    global _term_mappings
-    if _term_mappings:
-        return _term_mappings
-    with (
-        resources.files(mw2mhd.__name__)
-        .joinpath("cv_mapping_table.csv")
-        .open("r", encoding="utf-8") as f
-    ):
-        # MAP TO MHD common parameter/characteristic definition
-        custom_definition_mappings = {
-            "liquid chromatography instrument": "chromatography instrument",
-            "gas chromatography instrument": "chromatography instrument",
-            "mass spectrometry instrument": "mass spectrometer",
-        }
-        # Column names and their index in the cv_mappings.csv file.
-        HEADERS = {
-            "GROUP": 0,
-            "REF_SOURCE": 1,
-            "REF_ACCESSION": 2,
-            "REF_TERM": 3,
-            "ALTERNATIVE_NAMES": 4,
-            "TARGET_CV_TERM": 5,
-        }
-
-        reader = csv.reader(f)
-        term_mappings = {}
-        for idx, row in enumerate(reader):
-            if idx == 0:
-                continue
-            target_cv_term = row[HEADERS["TARGET_CV_TERM"]]
-            if target_cv_term:
-                continue
-            accession = row[HEADERS["REF_ACCESSION"]]
-            source = row[HEADERS["REF_SOURCE"]]
-            term = row[HEADERS["REF_TERM"]]
-            cv_names_set: set[str] = set()
-            for x in ["ALTERNATIVE_NAMES", "REF_TERM"]:
-                cv_names_set.update(
-                    {
-                        name.strip().lower()
-                        for name in row[HEADERS[x]].split(";")
-                        if name and name.strip()
-                    }
-                )
-            instance = row[HEADERS["GROUP"]]
-            if not cv_names_set or not term or not accession:
-                continue
-            if not instance:
-                logger.warning(
-                    "Term mapping file row %s with accession %s and term '%s' "
-                    "does not have an instance value. Row will be ignored.",
-                    idx + 1,
-                    accession,
-                    term,
-                )
-                continue
-            definition = custom_definition_mappings.get(instance.lower()) or instance
-            if definition not in term_mappings:
-                term_mappings[definition] = {}
-            for cv_name in cv_names_set:
-                term_mappings[definition][cv_name.lower()] = CvTerm(
-                    source=source,
-                    accession=accession,
-                    name=term,
-                )
-    _term_mappings = term_mappings
-    return _term_mappings
-
 
 def convert_to_cv_term(val: str | dict) -> CvTerm:
     if not val:
@@ -324,16 +245,19 @@ def convert_to_cv_term(val: str | dict) -> CvTerm:
     )
 
 
+(mappings, _, _) = get_cv_terms_mapping()
+
+
 def convert_to_cv_term_with_mapping(group: str, val: str | dict) -> CvTerm:
     if not val:
         return CvTerm()
-    mapping = get_cv_terms_mapping().get(group) or {}
+    mapping = mappings.get(group) or {}
     if isinstance(val, str):
         term = mapping.get(val.lower())
-        return term if term else CvTerm(name=val)
+        return term[0] if term else CvTerm(name=val)
     term = mapping.get(val.get("term", "").lower())
     return (
-        term
+        term[0]
         if term
         else CvTerm(
             name=val.get("term") or "",

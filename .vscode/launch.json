@@ -31,6 +31,51 @@
             "justMyCode": false
         },
         {
+            "name": "Create Input Folder",
+            "type": "debugpy",
+            "request": "launch",
+            "module": "mw2mhd.commands.cli",
+            "args": [
+                "download",
+                "converter-input",
+                "--mw-study-id",
+                "ST004435",
+                "--output-dir",
+                "${workspaceFolder}/.inputs/ST004435",
+            ],
+            "console": "integratedTerminal",
+            "cwd": "${workspaceFolder}",
+            "envFile": "${workspaceFolder}/.env",
+            "env": {
+                "PYTHONPATH": "${workspaceFolder}"
+            },
+            "justMyCode": false
+        },
+        {
+            "name": "mw2mhd: Create MHD file",
+            "type": "debugpy",
+            "request": "launch",
+            "module": "mw2mhd.commands.cli",
+            "args": [
+                "convert",
+                "--mhd-id",
+                "ST004435",
+                "--mw-study-id",
+                "ST004435",
+                "--input-dir",
+                "${workspaceFolder}/.inputs/ST004435",
+                "--output-dir",
+                "${workspaceFolder}/.outputs",
+            ],
+            "console": "integratedTerminal",
+            "cwd": "${workspaceFolder}",
+            "envFile": "${workspaceFolder}/.env",
+            "env": {
+                "PYTHONPATH": "${workspaceFolder}"
+            },
+            "justMyCode": false
+        },
+        {
             "name": "mw2mhd Python Debugger: Create Legacy Batch",
             "type": "debugpy",
             "request": "launch",

@@ -55,7 +55,7 @@ logger = logging.getLogger(__name__)
     help="Target MHD model profile. It is used to validate MHD model",
 )
 @click.option(
-    "--data-path",
+    "--output-dir",
     default=".outputs/mw_dataset",
     show_default=True,
     help="Path to the directory containing the metadata",
@@ -76,7 +76,7 @@ logger = logging.getLogger(__name__)
 )
 def generate_mhd_file_task(
     mw_study_id: str,
-    mhd_identifier: str,
+    mhd_id: str,
     input_dir: str,
     output_dir: str,
     output_filename: str,
@@ -86,18 +86,9 @@ def generate_mhd_file_task(
     verbose: bool,
     ontology_lookup_db_path: None | str = None,
 ):
-    """Convert a Metabolomics Workbench study to MHD file format.
+    """Convert a Metabolomics Workbench study to MHD file format."""
 
-    Args:
-
-        mw_study_id (str): MW study accession id. e.g, ST0000001.
-
-        mhd_identifier (str): MHD accession number.
-        Use same value of mw_study_id if study profile is legacy. e.g., ST0000001.
-
-    """
-
-    if mhd_identifier == mw_study_id:
+    if mhd_id == mw_study_id:
         mhd_identifier = None
     factory = Mw2MhdConvertorFactory()
     convertor = factory.get_convertor(
@@ -129,6 +120,9 @@ def generate_mhd_file_task(
 
         click.echo(f"{mw_study_id} is converted successfully.")
     except Exception as ex:
+        import traceback
+
+        traceback.print_exc()
         if verbose:
             logger.exception("Error converting study %s", mw_study_id)
         else:

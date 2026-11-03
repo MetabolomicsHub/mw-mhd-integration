@@ -42,9 +42,7 @@ if __name__ == "__main__":
         target_mhd_model_profile_uri=MHD_MODEL_V1_0_MS_PROFILE_NAME,
         target_mhd_model_schema_uri=MHD_MODEL_V1_0_DEFAULT_SCHEMA_NAME,
     )
-    ontology_lookup_db_path = (
-        "/Users/ozgury/work/ontology_lookup/.db/ontology_lookup.db"
-    )
+
     legacy_convertor.convert(
         repository_name=REPOSITORY_NAME,
         repository_identifier=mw_study_id,
@@ -52,7 +50,7 @@ if __name__ == "__main__":
         mhd_output_folder_path=mhd_output_path,
         mw_tab_input_folder_path=mw_tab_input_folder_path,
         config=config,
-        ontology_lookup_db_path=ontology_lookup_db_path,
+        # ontology_lookup_db_path=ontology_lookup_db_path,
     )
     mhd_file_path = f"{mhd_output_path}/{mw_study_id}.mhd.json"
     announcement_file_path = f"{mhd_output_path}/{mw_study_id}.announcement.json"

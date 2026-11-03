@@ -8,7 +8,7 @@ from mw2mhd.v1_0.mw_utils import prepare_input_folder
 logger = logging.getLogger(__name__)
 
 
-@click.command(name="mhd-input", no_args_is_help=True)
+@click.command(name="converter-input", no_args_is_help=True)
 @click.option(
     "--mw-study-id",
     default=None,

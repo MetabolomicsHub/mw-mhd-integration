@@ -32,6 +32,7 @@ class StudySummary(BaseModel):
     license: str = ""
     license_url: str = ""
     study_url: str = ""
+    analysis_type: str = ""
 
     @field_validator(
         "revision_comment",
@@ -42,6 +43,7 @@ class StudySummary(BaseModel):
         "release_date",
         "license",
         "study_url",
+        "analysis_type",
     )
     @classmethod
     def field_validator_empty_string(cls, value):
@@ -83,19 +85,35 @@ def fetch_all_available_mw_studies() -> list[str]:
         return []
 
 
-def prepare_input_folder(study_id: str, output_folder_path: str) -> None:
-    try:
-        fetch_mw_analysis(study_id=study_id, output_folder_path=output_folder_path)
-        fetch_mw_metabolites(study_id=study_id, output_folder_path=output_folder_path)
-        fetch_mw_study_files(study_id=study_id, output_folder_path=output_folder_path)
-        fetch_mw_study_summary(study_id=study_id, output_folder_path=output_folder_path)
-    except Exception as ex:
-        logger.exception(ex)
-        raise
+def prepare_input_folder(
+    study_id: str, output_folder_path: str, force: bool = False
+) -> None:
+    fetch_mw_analysis(
+        study_id=study_id,
+        output_folder_path=output_folder_path,
+        suffix="mwtab",
+        force=force,
+    )
+    fetch_mw_analysis(
+        study_id=study_id,
+        output_folder_path=output_folder_path,
+        suffix="mwtab2",
+        force=force,
+    )
+    fetch_mw_metabolites(
+        study_id=study_id, output_folder_path=output_folder_path, force=force
+    )
+    fetch_mw_study_files(
+        study_id=study_id, output_folder_path=output_folder_path, force=force
+    )
+    fetch_mw_study_summary(
+        study_id=study_id, output_folder_path=output_folder_path, force=force
+    )
+    return True
 
 
 def fetch_mw_metabolites(
-    study_id: str, output_folder_path: None | Path = None
+    study_id: str, output_folder_path: None | Path = None, force: bool = False
 ) -> list[MetaboliteIdentification]:
     try:
         study_path = output_folder_path / Path(f"{study_id}_metabolites.json")
@@ -105,11 +123,15 @@ def fetch_mw_metabolites(
                     f.read()
                 )
             items = content.get("metabolites", {})
-            return [MetaboliteIdentification.model_validate(x) for x in items]
+            return {
+                k: MetaboliteIdentification.model_validate(v) for k, v in items.items()
+            }
         else:
             url = f"https://www.metabolomicsworkbench.org/rest/study/study_id/{study_id}/metabolites"
             response = httpx2.get(url, timeout=120)
             response.raise_for_status()
+            if not response.text or not response.text.strip():
+                return
             data = get_response_json(response.text)
             if not data or not data[0]:
                 return []
@@ -120,12 +142,14 @@ def fetch_mw_metabolites(
                 with study_path.open("w") as f:
                     json.dump({"metabolites": []}, f, indent=4)
             if "metabolite_name" in data[0]:
-                items = [data[0]]
+                items = {"1": data[0]}
             else:
-                items = list(data[0].values())
+                items = data[0]
             with study_path.open("w") as f:
                 json.dump({"metabolites": items}, f, indent=4)
-            return [MetaboliteIdentification.model_validate(x) for x in items]
+            return {
+                k: MetaboliteIdentification.model_validate(v) for k, v in items.items()
+            }
 
     except Exception as ex:
         import traceback
@@ -135,36 +159,43 @@ def fetch_mw_metabolites(
         return []
 
 
-def fetch_mw_analysis(study_id: str, output_folder_path: str = ".inputs") -> None:
+def fetch_mw_analysis(
+    study_id: str,
+    output_folder_path: str = ".inputs",
+    suffix: str = "mwtab",
+    force: bool = False,
+) -> None:
     try:
         study_path: Path = Path(output_folder_path)
         study_path.mkdir(parents=True, exist_ok=True)
         # output_filename = output_filename or f"{study_id}.json"
         # study_path = data_path / Path(study_id)
-        if study_path.exists():
+        if not force and study_path.exists():
             files = list(study_path.glob(f"{study_id}_AN*.json"))
             if len(files) > 0:
                 return
-        url = f"https://www.metabolomicsworkbench.org/rest/study/study_id/{study_id}/mwtab"
+        url = f"https://www.metabolomicsworkbench.org/rest/study/study_id/{study_id}/{suffix}"
         response = httpx2.get(url, timeout=60)
         response.raise_for_status()
-
-        result = get_response_json(response.text)
-        for analysis in result:
-            analysis_id = analysis.get("METABOLOMICS WORKBENCH", {}).get("ANALYSIS_ID")
-            analysis_path = study_path / f"{study_id}_{analysis_id}.json"
-            with analysis_path.open("w") as f:
-                json.dump(analysis, f, indent=2)
+        if response.text:
+            result = get_response_json(response.text)
+            for analysis in result:
+                analysis_id = analysis.get("METABOLOMICS WORKBENCH", {}).get(
+                    "ANALYSIS_ID"
+                )
+                analysis_path = study_path / f"{study_id}_{analysis_id}.json"
+                with analysis_path.open("w") as f:
+                    json.dump(analysis, f, indent=2)
     except Exception as ex:
         logger.error("%s: %s", study_id, ex)
 
 
 def fetch_mw_study_files(
-    study_id: str, output_folder_path: None | Path = None
+    study_id: str, output_folder_path: None | Path = None, force: bool = False
 ) -> None | StudyFiles:
     try:
         study_path = output_folder_path / Path(f"{study_id}_files.json")
-        if study_path.exists():
+        if not force and study_path.exists():
             with study_path.open() as f:
                 content = json.JSONDecoder(object_pairs_hook=OrderedDict).decode(
                     f.read()
@@ -191,18 +222,18 @@ def fetch_mw_study_files(
 
 
 def fetch_mw_study_summary(
-    study_id: str, output_folder_path: None | Path = None
+    study_id: str, output_folder_path: None | Path = None, force: bool = False
 ) -> None | StudySummary:
     try:
         study_path = output_folder_path / Path(f"{study_id}_summary.json")
-        if study_path.exists():
+        if not force and study_path.exists():
             with study_path.open() as f:
                 content = json.JSONDecoder(object_pairs_hook=OrderedDict).decode(
                     f.read()
                 )
             content = content.get("summary")
             if content:
-                return StudySummary.model_validate(content.get("summary"))
+                return StudySummary.model_validate(content)
         else:
             url = f"https://www.metabolomicsworkbench.org/rest/study/study_id/{study_id}/summary"
             response = httpx2.get(url, timeout=20)
@@ -257,6 +288,6 @@ def patch_json_text(text):
 
 
 def get_response_json(result: str):
-    # result = patch_json_text(result)
+    result = patch_json_text(result)
 
     return json.loads(result, object_pairs_hook=group_duplicates)
