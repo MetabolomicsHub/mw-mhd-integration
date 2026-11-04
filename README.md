@@ -39,172 +39,139 @@ uv run pre-commit
 
 ## Commandline Usage
 
-```bash
-# you can use any python version >= 3.12
-pip install mw-mhd-integration
+Install with Python 3.12 or newer, then inspect the CLI:
 
-mw-mhd-cli
-####################################################################
-# Usage: mw-mhd-cli [OPTIONS] COMMAND [ARGS]...
-
-#   Metabomics Workbench - MHD Integration CLI with subcommands.
-
-# Options:
-#   --version   Show the version and exit.
-#   -h, --help  Show this message and exit.
-
-# Commands:
-#   announcement  Create announcement file from MHD data model file.
-#   download      Download a Metabolomics Workbench study as json file.
-#   mhd           Convert a Metabolomics Workbench study to MHD file format.
-#   validate      Validate MHD model and announcement file.
-####################################################################
-
-mw-mhd-cli download
-
-####################################################################
-# Usage: mw-mhd-cli download [OPTIONS] STUDY_ID
-
-#   Download a Metabolomics Workbench study as json file.
-
-# Options:
-#   --output-dir TEXT       Output directory for MHD file  [default: outputs]
-#   --output-filename TEXT  MHD filename (e.g., MHD000001_mhd.json,
-#                           ST000001_mhd.json)
-#   -h, --help              Show this message and exit.
-####################################################################
-
-mw-mhd-cli download ST004083
-# ST004083 is downloaded
-
-ls outputs
-# ST004083.json
-
-mw-mhd-cli create mhd
-####################################################################
-# Usage: mw-mhd-cli create mhd [OPTIONS] MW_STUDY_ID MHD_IDENTIFIER
-
-#   Convert a Metabolomics Workbench study to MHD file format.
-
-#   Args:
-
-#       mw_study_id (str): MW study accession id. e.g, ST0000001.
-
-#       mhd_identifier (str): MHD accession number.      Use same value of
-#       mw_study_id if study profile is legacy. e.g., ST0000001.
-
-# Options:
-#   --output-dir TEXT       Output directory for MHD file  [default: outputs]
-#   --output-filename TEXT  MHD filename (e.g., MHD000001_mhd.json,
-#                           ST000001_mhd.json)
-#   --schema_uri TEXT       Target MHD model schema. It defines format of MHD
-#                           model structure.  [default:
-#                           https://metabolomicshub.github.io/mhd-
-#                           model/schemas/v0_1/common-data-
-#                           model-v0.1.schema.json]
-#   --profile_uri TEXT      Target MHD model profile. It is used to validate MHD
-#                           model  [default:
-#                           https://metabolomicshub.github.io/mhd-
-#                           model/schemas/v0_1/common-data-model-v0.1.legacy-
-#                           profile.json]
-#   -h, --help              Show this message and exit.
-####################################################################
-
-mw-mhd-cli create mhd ST004083 ST004083
-ls outputs
-# ST004083.json  ST004083.mhd.json
-
-mw-mhd-cli validate
-####################################################################
-# Usage: mw-mhd-cli validate [OPTIONS] COMMAND [ARGS]...
-
-#   Validate MHD model and announcement file.
-
-# Options:
-#   -h, --help  Show this message and exit.
-
-# Commands:
-#   announcement  Validate MHD announcement file.
-#   mhd           Validate MHD model file.
-####################################################################
-
-mw-mhd-cli validate mhd ST004083 outputs/ST004083.mhd.json
-####################################################################
-# ST004083: outputs/ST004083.mhd.json MHD file validation started.
-# Used schema: https://metabolomicshub.github.io/mhd-model/schemas/v0_1/common-data-model-v0.1.schema.json
-# Validation profile: https://metabolomicshub.github.io/mhd-model/schemas/v0_1/common-data-model-v0.1.legacy-profile.json
-# ST004083: File 'outputs/ST004083.mhd.json' is validated successfully.
-####################################################################
-mw-mhd-cli create announcement
-
-####################################################################
-# Usage: mw-mhd-cli create announcement [OPTIONS] MHD_STUDY_ID MHD_MODEL_FILE_PATH
-#                                TARGET_MHD_MODEL_FILE_URL
-
-#   Create announcement file from MHD data model file.
-
-#   Args:
-
-#   mhd_study_id (str): MHD study identifier
-
-#   mhd_model_file_path (str): MHD data model path
-
-#   target_mhd_model_file_url (str): target URL of MHD data model
-
-#   output_dir (str): Output directory of announcement file
-
-#   output_filename (str): Name of MHD announcement file. Default is <repository
-#   identifier>.announcement.json
-
-# Options:
-#   --output-dir TEXT       Output directory for MHD file  [default: outputs]
-#   --output-filename TEXT  MHD announcement filename (e.g.,
-#                           MHD000001.announcement.json,
-#                           ST000001.announcement.json)
-#   -h, --help              Show this message and exit.
-####################################################################
-
-
-# MHD identifier will be reserved for each private study
-# The following command assumes that MHD999999 is reserved for ST004083
-mw-mhd-cli create announcement MHD999999  outputs/ST004083.mhd.json "https://www.metabolomicsworkbench.org/data/study_textformat_list.php?MHD_ID=MHD999999"
-
-####################################################################
-# MHD999999 announcement file conversion completed.
-# MHD identifier will be reserved for each private study
-####################################################################
-
-ls outputs
-####################################################################
-# MHD999999.announcement.json  ST004083.json  ST004083.mhd.json
-####################################################################
-
-mw-mhd-cli validate announcement
-
-####################################################################
-# Usage: mw-mhd-cli validate announcement [OPTIONS] MHD_STUDY_ID
-#                                         ANNOUNCEMENT_FILE_PATH
-
-#   Validate MHD announcement file.
-
-#   Args:
-
-#   mhd_study_id (str): MHD study id
-
-#   announcement_file_path (str): MHD announcement file path
-
-#   output_path (None | str): If it is defined, validation results are saved in
-#   output file path.
-
-# Options:
-#   --output-path TEXT  Validation output file path
-#   -h, --help          Show this message and exit.
-####################################################################
-
-mw-mhd-cli validate announcement MHD999999 outputs/MHD999999.announcement.json
-
-####################################################################
-# MHD999999: File 'outputs/MHD999999.announcement.json' is validated successfully.
-####################################################################
-
+```console
+$ pip install mw-mhd-integration
+$ mw-mhd-cli --help
+Usage: mw-mhd-cli [OPTIONS] COMMAND [ARGS]...
+Commands:
+  client    utilities to communicate with MHD Server.
+  convert   Convert Metabolomics Workbench metadata to MHD file formats.
+  create    utilities to create and convert files (announcement file, etc.).
+  download  Download study inputs and MHD files from Metabolomics Workbench.
+  validate  utilities to validate MetabolomicsHub files.
 ```
+
+### Convert
+
+`convert` has two profiles. Both commands require `--mw-study-id` and
+`--input-dir`; `--output-dir` defaults to `outputs`. The MS profile also
+requires `--mhd-id`.
+
+| Command | Usage | Additional options |
+| --- | --- | --- |
+| `convert to-mhd-legacy-file` | `mw-mhd-cli convert to-mhd-legacy-file [OPTIONS]` | `--output-filename`, `--ontology-lookup-db-path`, `--log-file`, `--verbose` |
+| `convert to-mhd-ms-file` | `mw-mhd-cli convert to-mhd-ms-file [OPTIONS]` | `--mhd-id` plus the options listed for the legacy profile |
+
+For offline ontology validation, download the MetaboLights ontology lookup
+database from [ontology_lookup.db](https://ftp.ebi.ac.uk/pub/databases/metabolights/ontology-lookup/ontology_lookup.db)
+and pass its local path with `--ontology-lookup-db-path`:
+
+```bash
+curl -L \
+  https://ftp.ebi.ac.uk/pub/databases/metabolights/ontology-lookup/ontology_lookup.db \
+  -o ontology_lookup.db
+
+mw-mhd-cli convert to-mhd-legacy-file \
+  --mw-study-id ST004083 \
+  --input-dir outputs/ST004083 \
+  --output-dir outputs \
+  --ontology-lookup-db-path ontology_lookup.db
+```
+
+Use the same option with `convert to-mhd-ms-file` to provide the local database
+for that profile as well.
+
+```bash
+mw-mhd-cli download mhd-converter-input --mw-study-id ST004083 --output-dir outputs/ST004083
+mw-mhd-cli convert to-mhd-legacy-file \
+  --mw-study-id ST004083 \
+  --input-dir outputs/ST004083 \
+  --output-dir outputs
+```
+
+For MS-profile conversion, add `--mhd-id <MHD_ACCESSION>` and select
+`to-mhd-ms-file`.
+
+### Download
+
+The `download` group accepts `--mw-server-url`, `--username`, and `--password`
+before the subcommand. If omitted, the credentials are read from
+`MW_REST_API_USERNAME` and `MW_REST_API_PASSWORD`. The server URL is read from
+`MW_REST_API_SERVER_URL`; if that variable is also unset, downloads use
+`https://www.metabolomicsworkbench.org`.
+Username and password are only required to download private studies; public
+studies can be downloaded without credentials.
+
+```bash
+mw-mhd-cli download \
+  --mw-server-url https://www.metabolomicsworkbench.org \
+  --username "$MW_REST_API_USERNAME" \
+  --password "$MW_REST_API_PASSWORD" \
+  mhd-converter-input \
+  --mw-study-id ST005293 \
+  --output-dir outputs/ST005293
+```
+
+The group options are shared with each download subcommand.
+
+| Command | Required arguments | Description |
+| --- | --- | --- |
+| `download mhd-converter-input` | `--mw-study-id`; optional `--output-dir` (default `outputs`) | Download analysis, metabolite, study-file, and study-summary inputs. |
+| `download mhd-file` | `--mhd-id`, `--output-file-path` | Download an MHD model JSON file. |
+| `download mhd-announcement-file` | `--mhd-id`, `--output-file-path` | Download an MHD announcement JSON file. |
+
+### Create and validate
+
+The `create` group provides:
+
+| Command | Arguments and options |
+| --- | --- |
+| `create announcement` | `--mhd-common-data-file-path`, `--target-mhd-common-data-file-url`; required if it is mhd ms profile study: `--mhd-id`, optional `--output-dir`, `--output-filename` |
+| `create neo4j-input` | `MHD_STUDY_ID MHD_MODEL_FILE_PATH`; optional `--output-dir`, `--output-filename` |
+| `create sdrf` | `MHD_STUDY_ID MHD_MODEL_FILE_PATH`; optional `--output-dir`, `--output-filename`, `--assay-name` (omit to generate files for all assays) |
+
+The `validate` group provides:
+
+| Command | Argument and options |
+| --- | --- |
+| `validate mhd` | `MHD_COMMON_DATA_FILE_PATH`; required if it is mhd ms profile study: `--mhd-id`, optional `--output-file-path` |
+| `validate announcement` | `ANNOUNCEMENT_FILE_PATH`; required if it is mhd ms profile study: `--mhd-id`, optional `--output-file-path` |
+
+```bash
+mw-mhd-cli create announcement \
+  --mhd-common-data-file-path outputs/ST004083.mhd.json \
+  --target-mhd-common-data-file-url 'https://example.org/ST004083.mhd.json'
+mw-mhd-cli validate mhd outputs/ST004083.mhd.json
+```
+
+### MHD server client
+
+The `client` group contains these commands:
+
+| Command | Main inputs or purpose |
+| --- | --- |
+| `client announce` | Submit an announcement; requires reason, MHD ID, announcement path, and repository dataset ID. |
+| `client fetch-mhd-accession` | Fetch/register an accession for `--dataset-repository-identifier`; supports `--accession-type`. |
+| `client api-token create` | Create a token using `--token-name` and a signed JWT. |
+| `client api-token delete` | Invalidate a token using `--api-token` and signed JWT authorization. |
+| `client api-token list` | List token summaries; optionally filter by name or include invalid tokens. |
+| `client api-token validate` | Validate `--api-token` using signed JWT authorization. |
+| `client key-pair create` | Generate RSA keys; optional `--output-folder` and `--key-size`. |
+| `client key-pair validate` | Validate required private and public key paths. |
+| `client signed-jwt create` | Create a JWT using repository name and private/public key paths. |
+| `client signed-jwt show` | Display a JWT from a value or file; optionally validate with a public key. |
+
+Client commands also accept server URL, API version, and credential options as
+shown in their help. For example, to request a legacy accession assignment:
+
+```bash
+mw-mhd-cli client fetch-mhd-accession \
+  --dataset-repository-identifier ST004083 \
+  --accession-type legacy
+```
+
+Inspect full options and usage for any command with
+`mw-mhd-cli <command> <subcommand> --help`. Credential creation, deletion,
+accession registration, and announcement submission perform server actions.

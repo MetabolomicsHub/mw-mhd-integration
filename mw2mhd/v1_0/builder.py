@@ -1941,7 +1941,9 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
 
         #####################################################################################
         license = mw_section.get("LICENSE") or None
-        license_url = definitions.LICENSE_MAP.get(license or "")
+        license_url = mw_section.get("LICENSE_URL") or None
+        if not license_url:
+            license_url = definitions.LICENSE_MAP.get(license or "")
         #####################################################################################
 
         mhd_study = mhd_domain.Study(

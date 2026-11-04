@@ -1509,7 +1509,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "beautifulsoup4", specifier = ">=4.15.0" },
+    { name = "beautifulsoup4", specifier = ">=4.14.0" },
     { name = "jsonprofile", specifier = ">=0.2.1" },
     { name = "mhd-model", specifier = ">=1.0.12" },
     { name = "pydantic", specifier = ">=2.14.2" },

@@ -8,7 +8,7 @@ from mhd_model.commands.mhd_client.mhd_client import mhd_client_group
 from mhd_model.commands.validate.validate import validate_group
 
 from mw2mhd import __version__
-from mw2mhd.commands.create_mhd_file import generate_mhd_file_task
+from mw2mhd.commands.convert.convert import convert_group
 from mw2mhd.commands.download.download import download_group
 
 warnings.filterwarnings("ignore", category=UserWarning)
@@ -20,7 +20,7 @@ def cli():
     """Metabomics Workbench - MHD Integration CLI with subcommands."""
 
 
-cli.add_command(generate_mhd_file_task)
+cli.add_command(convert_group)
 cli.add_command(download_group)
 cli.add_command(mhd_client_group)
 cli.add_command(validate_group)

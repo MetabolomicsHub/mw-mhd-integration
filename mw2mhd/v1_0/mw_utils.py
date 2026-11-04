@@ -86,38 +86,69 @@ def fetch_all_available_mw_studies() -> list[str]:
 
 
 def prepare_input_folder(
-    study_id: str, output_folder_path: str, force: bool = False
+    study_id: str,
+    output_folder_path: str | Path,
+    force: bool = False,
+    username: None | str = None,
+    password: None | str = None,
+    mw_server_url: str = "https://www.metabolomicsworkbench.org",
 ) -> None:
     fetch_mw_analysis(
         study_id=study_id,
         output_folder_path=output_folder_path,
         suffix="mwtab",
         force=force,
+        username=username,
+        password=password,
+        mw_server_url=mw_server_url,
     )
     fetch_mw_analysis(
         study_id=study_id,
         output_folder_path=output_folder_path,
         suffix="mwtab2",
         force=force,
+        username=username,
+        password=password,
+        mw_server_url=mw_server_url,
     )
     fetch_mw_metabolites(
-        study_id=study_id, output_folder_path=output_folder_path, force=force
+        study_id=study_id,
+        output_folder_path=output_folder_path,
+        force=force,
+        username=username,
+        password=password,
+        mw_server_url=mw_server_url,
     )
     fetch_mw_study_files(
-        study_id=study_id, output_folder_path=output_folder_path, force=force
+        study_id=study_id,
+        output_folder_path=output_folder_path,
+        force=force,
+        username=username,
+        password=password,
+        mw_server_url=mw_server_url,
     )
     fetch_mw_study_summary(
-        study_id=study_id, output_folder_path=output_folder_path, force=force
+        study_id=study_id,
+        output_folder_path=output_folder_path,
+        force=force,
+        username=username,
+        password=password,
+        mw_server_url=mw_server_url,
     )
     return True
 
 
 def fetch_mw_metabolites(
-    study_id: str, output_folder_path: None | Path = None, force: bool = False
+    study_id: str,
+    output_folder_path: None | Path = None,
+    force: bool = False,
+    username: None | str = None,
+    password: None | str = None,
+    mw_server_url: str = "https://www.metabolomicsworkbench.org",
 ) -> list[MetaboliteIdentification]:
     try:
         study_path = output_folder_path / Path(f"{study_id}_metabolites.json")
-        if study_path.exists():
+        if not force and study_path.exists():
             with study_path.open() as f:
                 content = json.JSONDecoder(object_pairs_hook=OrderedDict).decode(
                     f.read()
@@ -127,8 +158,11 @@ def fetch_mw_metabolites(
                 k: MetaboliteIdentification.model_validate(v) for k, v in items.items()
             }
         else:
-            url = f"https://www.metabolomicsworkbench.org/rest/study/study_id/{study_id}/metabolites"
-            response = httpx2.get(url, timeout=120)
+            auth = None
+            if username:
+                auth = (username, password)
+            url = f"{mw_server_url.rstrip('/')}/rest/study/study_id/{study_id}/metabolites"
+            response = httpx2.get(url, auth=auth, timeout=120)
             response.raise_for_status()
             if not response.text or not response.text.strip():
                 return
@@ -161,9 +195,12 @@ def fetch_mw_metabolites(
 
 def fetch_mw_analysis(
     study_id: str,
-    output_folder_path: str = ".inputs",
+    output_folder_path: str | Path = ".inputs",
     suffix: str = "mwtab",
     force: bool = False,
+    username: None | str = None,
+    password: None | str = None,
+    mw_server_url: str = "https://www.metabolomicsworkbench.org",
 ) -> None:
     try:
         study_path: Path = Path(output_folder_path)
@@ -174,8 +211,11 @@ def fetch_mw_analysis(
             files = list(study_path.glob(f"{study_id}_AN*.json"))
             if len(files) > 0:
                 return
-        url = f"https://www.metabolomicsworkbench.org/rest/study/study_id/{study_id}/{suffix}"
-        response = httpx2.get(url, timeout=60)
+        url = f"{mw_server_url.rstrip('/')}/rest/study/study_id/{study_id}/{suffix}"
+        auth = None
+        if username:
+            auth = (username, password)
+        response = httpx2.get(url, auth=auth, timeout=60)
         response.raise_for_status()
         if response.text:
             result = get_response_json(response.text)
@@ -191,7 +231,12 @@ def fetch_mw_analysis(
 
 
 def fetch_mw_study_files(
-    study_id: str, output_folder_path: None | Path = None, force: bool = False
+    study_id: str,
+    output_folder_path: None | Path = None,
+    force: bool = False,
+    username: None | str = None,
+    password: None | str = None,
+    mw_server_url: str = "https://www.metabolomicsworkbench.org",
 ) -> None | StudyFiles:
     try:
         study_path = output_folder_path / Path(f"{study_id}_files.json")
@@ -202,8 +247,13 @@ def fetch_mw_study_files(
                 )
             return StudyFiles.model_validate(content.get("files", {}))
         else:
-            url = f"https://www.metabolomicsworkbench.org/data/study_files.php?STUDY_ID={study_id}"
-            response = httpx2.get(url, timeout=20)
+            auth = None
+            if username:
+                auth = (username, password)
+            url = (
+                f"{mw_server_url.rstrip('/')}/data/study_files.php?STUDY_ID={study_id}"
+            )
+            response = httpx2.get(url, auth=auth, timeout=20)
             response.raise_for_status()
             data_list = get_response_json(response.text)
             if not data_list or not isinstance(data_list, list):
@@ -222,7 +272,12 @@ def fetch_mw_study_files(
 
 
 def fetch_mw_study_summary(
-    study_id: str, output_folder_path: None | Path = None, force: bool = False
+    study_id: str,
+    output_folder_path: None | Path = None,
+    force: bool = False,
+    username: None | str = None,
+    password: None | str = None,
+    mw_server_url: str = "https://www.metabolomicsworkbench.org",
 ) -> None | StudySummary:
     try:
         study_path = output_folder_path / Path(f"{study_id}_summary.json")
@@ -235,8 +290,94 @@ def fetch_mw_study_summary(
             if content:
                 return StudySummary.model_validate(content)
         else:
-            url = f"https://www.metabolomicsworkbench.org/rest/study/study_id/{study_id}/summary"
-            response = httpx2.get(url, timeout=20)
+            auth = None
+            if username:
+                auth = (username, password)
+            url = f"{mw_server_url.rstrip('/')}/rest/study/study_id/{study_id}/summary"
+            response = httpx2.get(url, auth=auth, timeout=20)
+            response.raise_for_status()
+            data_list = get_response_json(response.text)
+            if not data_list or not isinstance(data_list, list):
+                return None
+            data = data_list[0]
+            with study_path.open("w") as f:
+                json.dump({"summary": data}, f, indent=4)
+            return StudySummary.model_validate(data)
+
+    except Exception as ex:
+        import traceback
+
+        traceback.print_exc()
+        logger.error("%s: %s", study_id, ex)
+        return None
+
+
+def download_mhd_file(
+    study_id: str,
+    output_file_path: None | Path = None,
+    force: bool = False,
+    username: None | str = None,
+    password: None | str = None,
+    mw_server_url: str = "https://www.metabolomicsworkbench.org",
+) -> None | str:
+    try:
+        study_path = Path(output_file_path)
+        if not force and study_path.exists():
+            with study_path.open() as f:
+                content = json.JSONDecoder(object_pairs_hook=OrderedDict).decode(
+                    f.read()
+                )
+            content = content.get("summary")
+            if content:
+                return StudySummary.model_validate(content)
+        else:
+            auth = None
+            if username:
+                auth = (username, password)
+            params = {"MHD_ID": study_id}
+            url = f"{mw_server_url.rstrip('/')}/data/mhd.php"
+            response = httpx2.get(url, auth=auth, params=params, timeout=20)
+            response.raise_for_status()
+            data_list = get_response_json(response.text)
+            if not data_list or not isinstance(data_list, list):
+                return None
+            data = data_list[0]
+            with study_path.open("w") as f:
+                json.dump({"summary": data}, f, indent=4)
+            return StudySummary.model_validate(data)
+
+    except Exception as ex:
+        import traceback
+
+        traceback.print_exc()
+        logger.error("%s: %s", study_id, ex)
+        return None
+
+
+def download_mhd_announcement_file(
+    study_id: str,
+    output_file_path: None | Path = None,
+    force: bool = False,
+    username: None | str = None,
+    password: None | str = None,
+    mw_server_url: str = "https://www.metabolomicsworkbench.org",
+) -> None | str:
+    try:
+        study_path = Path(output_file_path)
+        if not force and study_path.exists():
+            with study_path.open() as f:
+                content = json.JSONDecoder(object_pairs_hook=OrderedDict).decode(
+                    f.read()
+                )
+            content = content.get("summary")
+            if content:
+                return StudySummary.model_validate(content)
+        else:
+            if username:
+                auth = (username, password)
+            params = {"MHD_ID": study_id}
+            url = f"{mw_server_url.rstrip('/')}/data/mhd-announcement.php"
+            response = httpx2.get(url, params=params, auth=auth, timeout=20)
             response.raise_for_status()
             data_list = get_response_json(response.text)
             if not data_list or not isinstance(data_list, list):

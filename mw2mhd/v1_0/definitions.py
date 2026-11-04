@@ -113,6 +113,7 @@ class CompressedFileItem(BaseModel):
 REPOSITORY_NAME = "Metabolomics Workbench"
 
 LICENSE_MAP: dict[str, str] = {
+    "CC BY 4.0": "https://creativecommons.org/licenses/by-nc-nd/4.0/deed.en/",
     "CC BY-NC-ND": "https://creativecommons.org/licenses/by-nc-nd/4.0/deed.en/",
     "": "https://creativecommons.org/licenses/by-nc-nd/4.0/deed.en/",
 }
