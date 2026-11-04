@@ -91,8 +91,28 @@ mw-mhd-cli convert to-mhd-legacy-file \
   --output-dir outputs
 ```
 
-For MS-profile conversion, add `--mhd-id <MHD_ACCESSION>` and select
-`to-mhd-ms-file`.
+#### MHD MS profile examples
+
+Download the MW inputs for the study ST005363:
+
+```bash
+mw-mhd-cli download mhd-converter-input \
+  --mw-study-id ST005363 \
+  --output-dir "outputs/ST005363"
+done
+```
+
+Set each `MHD_ID_ST005363` variable to the MHD accession assigned to its study, then
+convert the studies with the MS profile:
+
+```bash
+mw-mhd-cli convert to-mhd-ms-file \
+  --mw-study-id ST005363 \
+  --mhd-id "$MHD_ID_ST005363" \
+  --input-dir outputs/ST005363 \
+  --output-dir outputs
+
+```
 
 ### Download
 
