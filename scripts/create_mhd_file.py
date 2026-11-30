@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 if __name__ == "__main__":
     configure_logging()
-    mw_study_id = "ST004083"
+    mw_study_id = "ST000170"
     mw_tab_input_root_folder = pathlib.Path(".inputs")
     mw_tab_input_folder_path = mw_tab_input_root_folder / mw_study_id
     mhd_output_path = ".outputs/mhd"

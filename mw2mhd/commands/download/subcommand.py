@@ -1,10 +1,10 @@
 import click
 
+inherited_option_names = {"username", "password", "mw_server_url"}
+
 
 class DownloadSubcommand(click.Command):
     """Show options inherited from the download group in subcommand help."""
-
-    inherited_option_names = {"username", "password", "mw_server_url"}
 
     def format_options(
         self, ctx: click.Context, formatter: click.HelpFormatter
