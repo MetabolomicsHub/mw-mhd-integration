@@ -1454,7 +1454,7 @@ wheels = [
 
 [[package]]
 name = "mw-mhd-integration"
-version = "0.0.24"
+version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "beautifulsoup4" },

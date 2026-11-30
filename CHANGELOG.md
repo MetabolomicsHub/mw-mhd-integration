@@ -1,3 +1,22 @@
+## v0.1.0 (2026-11-30)
+
+### Feat
+
+- enrichment updates, potentially redundant
+- enrichment step
+- new dev scripts to appraise conversion process
+
+### Fix
+
+- unit test updates
+- unit test updates
+- unit test updates
+- lint error
+- update convertor
+- documentation update
+- mhd model errors
+- cli version is not shown properly
+
 ## v0.0.24 (2026-04-10)
 
 ### Fix
