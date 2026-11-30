@@ -18,7 +18,7 @@ class DownloadSubcommand(click.Command):
             record
             for parameter in ctx.parent.command.params
             if isinstance(parameter, click.Option)
-            and parameter.name in self.inherited_option_names
+            and parameter.name in inherited_option_names
             if (record := parameter.get_help_record(ctx.parent)) is not None
         ]
         if inherited_options:

@@ -53,6 +53,34 @@ Commands:
   validate  utilities to validate MetabolomicsHub files.
 ```
 
+### Download
+
+The `download` group accepts `--mw-server-url`, `--username`, and `--password`
+before the subcommand. If omitted, the credentials are read from
+`MW_REST_API_USERNAME` and `MW_REST_API_PASSWORD`. The server URL is read from
+`MW_REST_API_SERVER_URL`; if that variable is also unset, downloads use
+`https://www.metabolomicsworkbench.org`.
+Username and password are only required to download private studies; public
+studies can be downloaded without credentials.
+
+```bash
+mw-mhd-cli download \
+  --mw-server-url https://www.metabolomicsworkbench.org \
+  --username "$MW_REST_API_USERNAME" \
+  --password "$MW_REST_API_PASSWORD" \
+  mhd-converter-input \
+  --mw-study-id ST005293 \
+  --output-dir outputs/ST005293
+```
+
+The group options are shared with each download subcommand.
+
+| Command | Required arguments | Description |
+| --- | --- | --- |
+| `download mhd-converter-input` | `--mw-study-id`; optional `--output-dir` (default `outputs`) | Download analysis, metabolite, study-file, and study-summary inputs. |
+| `download mhd-file` | `--mhd-id`, `--output-file-path` | Download an MHD model JSON file. |
+| `download mhd-announcement-file` | `--mhd-id`, `--output-file-path` | Download an MHD announcement JSON file. |
+
 ### Convert
 
 `convert` has two profiles. Both commands require `--mw-study-id` and
@@ -102,45 +130,17 @@ mw-mhd-cli download mhd-converter-input \
 done
 ```
 
-Set each `MHD_ID_ST005363` variable to the MHD accession assigned to its study, then
+Set each `MHD_ID_FOR_ST005363` variable to the MHD accession assigned to its study, then
 convert the studies with the MS profile:
 
 ```bash
 mw-mhd-cli convert to-mhd-ms-file \
   --mw-study-id ST005363 \
-  --mhd-id "$MHD_ID_ST005363" \
+  --mhd-id "$MHD_ID_FOR_ST005363" \
   --input-dir outputs/ST005363 \
   --output-dir outputs
 
 ```
-
-### Download
-
-The `download` group accepts `--mw-server-url`, `--username`, and `--password`
-before the subcommand. If omitted, the credentials are read from
-`MW_REST_API_USERNAME` and `MW_REST_API_PASSWORD`. The server URL is read from
-`MW_REST_API_SERVER_URL`; if that variable is also unset, downloads use
-`https://www.metabolomicsworkbench.org`.
-Username and password are only required to download private studies; public
-studies can be downloaded without credentials.
-
-```bash
-mw-mhd-cli download \
-  --mw-server-url https://www.metabolomicsworkbench.org \
-  --username "$MW_REST_API_USERNAME" \
-  --password "$MW_REST_API_PASSWORD" \
-  mhd-converter-input \
-  --mw-study-id ST005293 \
-  --output-dir outputs/ST005293
-```
-
-The group options are shared with each download subcommand.
-
-| Command | Required arguments | Description |
-| --- | --- | --- |
-| `download mhd-converter-input` | `--mw-study-id`; optional `--output-dir` (default `outputs`) | Download analysis, metabolite, study-file, and study-summary inputs. |
-| `download mhd-file` | `--mhd-id`, `--output-file-path` | Download an MHD model JSON file. |
-| `download mhd-announcement-file` | `--mhd-id`, `--output-file-path` | Download an MHD announcement JSON file. |
 
 ### Create and validate
 
