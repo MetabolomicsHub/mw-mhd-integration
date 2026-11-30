@@ -5,7 +5,7 @@ from mhd_model.model.v1_0.dataset.profiles.legacy.profile import (
     MhDatasetLegacyProfile_v1_0,
 )
 from mhd_model.shared.model import Revision
-from mhd_model.validation import select_cv_term_helper
+from mhd_model.shared.validation.utils import select_cv_term_helper
 
 from mw2mhd.config import (
     MHD_MODEL_V1_0_DEFAULT_SCHEMA_NAME,
@@ -28,10 +28,14 @@ class LegacyProfileV1_0_Convertor(BaseMhdConvertor):
         repository_revision: None | Revision = None,
         data_path: None | Path = None,
         ontology_lookup_db_path: None | str = None,
+        ontology_lookup_service_url: None | str = None,
         config: None | Mw2MhdConfiguration = None,
         **kwargs,
     ):
-        cv_term_helper = select_cv_term_helper(db_path=ontology_lookup_db_path)
+        cv_term_helper = select_cv_term_helper(
+            db_path=ontology_lookup_db_path,
+            ontology_lookup_service_url=ontology_lookup_service_url,
+        )
         mhd_dataset_builder = MhdDatasetBuilder_v1_0[MhDatasetLegacyProfile_v1_0]()
         mhd_dataset_builder.build(
             mhd_id=None,

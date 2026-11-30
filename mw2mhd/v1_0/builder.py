@@ -36,7 +36,13 @@ from pydantic import BaseModel, ConfigDict
 
 from mw2mhd.config import Mw2MhdConfiguration
 from mw2mhd.v1_0 import definitions
-from mw2mhd.v1_0.definitions import get_urn
+from mw2mhd.v1_0.definitions import (
+    IGNORE_EXTENSIONS,
+    RAW_DATA_FILE_EXTENSIONS,
+    InvalidDatasetInput,
+    UnsupportedDataset,
+    get_urn,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -128,7 +134,7 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
 
         mwtab_analysis_data: dict = mw_data["analysis"]
         if not mwtab_analysis_data:
-            raise ValueError(
+            raise InvalidDatasetInput(
                 f"Could not loaded MW Tab Json files for study {mw_study_id}"
             )
 
@@ -167,13 +173,13 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
 
         # Ensure study has MS analyses.
         if not analysis_list:
-            raise ValueError(f"{mw_study_id} has no MS analysis")
+            raise UnsupportedDataset(f"{mw_study_id} has no MS analysis")
 
         if analysis_list and len(technology_types) > 1:
             technologies = ", ".join([str(x) for x in technology_types])
             message = f"{mw_study_id} has non-MS analyses that will be skipped. {technologies}"
             logger.error(message)
-            raise ValueError(message)
+            raise UnsupportedDataset(message)
 
         analysis_id = analysis_list[0]
 
@@ -400,6 +406,7 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
             # Assumption: There is one publication in PUBLICATIONS field
             doi = (
                 doi.replace("http://dx.doi.org/", "")
+                .replace("https://dx.doi.org/", "")
                 .replace("http://doi.org/", "")
                 .replace("https://doi.org/", "")
             )
@@ -456,7 +463,7 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
         if not study_id:
             study_id = mw_study_id
         if not study_id or (mw_study_id and study_id != mw_study_id):
-            raise ValueError(
+            raise InvalidDatasetInput(
                 f"Study error is not defined or does not match input. Input: {study_id} {mw_study_id}"
             )
         version = mw_section.get("VERSION") or None
@@ -507,7 +514,9 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
             MHD_MODEL_V0_1_LEGACY_PROFILE_NAME,
             MHD_MODEL_V0_1_MS_PROFILE_NAME,
         ):
-            raise ValueError(f"Unsupported profile: {target_mhd_model_profile_uri}")
+            raise UnsupportedDataset(
+                f"Unsupported profile: {target_mhd_model_profile_uri}"
+            )
 
         schema_uri = MHD_MODEL_PROFILE_SCHEMA_MAP.get(target_mhd_model_profile_uri)
         target_mhd_model_schema_uri = (
@@ -547,11 +556,13 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
         mhd_study = build_context.mhd_study
         mw_data = build_context.mw_data
         study_id = mhd_study.repository_identifier
-        sample_file_mapping = {}
+        sample_file_mapping: dict[str, dict[str, tuple[str, str]]] = {}
         samples = {}
         archive_files = {}
         for assay_name, analysis in mw_data.get("analysis", {}).items():
-            values = analysis.get("MS_METABOLITE_DATA", {}).get("Data", {})
+            values: dict[str, Any] = analysis.get("MS_METABOLITE_DATA", {}).get(
+                "Data", {}
+            )
             if not values:
                 continue
             raw_file_dict = [
@@ -559,12 +570,12 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
             ]
             if not raw_file_dict:
                 continue
-            raw_file_dict = raw_file_dict[0] if raw_file_dict else {}
+            raw_file_dict: dict[str, Any] = raw_file_dict[0] if raw_file_dict else {}
 
             data_file_dict = [
                 x for x in values if x and x.get("Metabolite") == "raw file name"
             ]
-            data_file_dict = data_file_dict[0] if data_file_dict else {}
+            data_file_dict: dict[str, Any] = data_file_dict[0] if data_file_dict else {}
             samples[assay_name] = [
                 x for x in raw_file_dict if x.lower() != "metabolite"
             ]
@@ -578,11 +589,11 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
                     raw_file_dict.get(sample),
                     data_file_dict.get(sample),
                 )
-        if not sample_file_mapping:
-            return
+
         raw_archive_names = {}
         assay_raw_archive_names = {}
         raw_data_folders = set()
+        data_files_map = {}
         samples = {}
         mw_study_id = mhd_study.repository_identifier
         for idx, (sample_name, assay_mappings) in enumerate(
@@ -656,8 +667,9 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
                 if archive_file not in raw_archive_names:
                     raw_data_name = Path(archive_file)
                     extension = Path(archive_file).suffix
-                    url = f"https://www.metabolomicsworkbench.org/studydownload/{archive_file}"
+
                     if extension.lower() in [".txt"]:
+                        url = f"https://www.metabolomicsworkbench.org/studydownload/{archive_file}"
                         file = mhd_domain.ResultFile(
                             uri=get_urn(study_id, mhd_domain.ResultFile, archive_file),
                             name=archive_file,
@@ -672,12 +684,14 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
                             reverse_relationship_name="created-in",
                         )
                     else:
+                        url = f"ftp://www.metabolomicsworkbench.org/Studies/{archive_file}"
                         file = mhd_domain.RawDataFile(
                             uri=get_urn(study_id, mhd_domain.RawDataFile, archive_file),
                             name=archive_file,
                             extension=extension,
                             url_list=[url],
                         )
+                        data_files_map[archive_file] = file
                         mhd_builder.add(file)
                         data_files[archive_file] = file
                         mhd_builder.link(
@@ -690,6 +704,7 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
                             assay_raw_archive_names[archive_file] = {}
                         assay_raw_archive_names[archive_file][assay_name] = file
                         raw_archive_names[archive_file] = file
+
                 raw_data_name = re.sub(r"(?i)(\.(raw|d|m))/.*$", r"\1", raw_file)
 
                 if raw_data_name in raw_data_folders:
@@ -699,7 +714,7 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
                     if archive_file.startswith(mw_study_id)
                     else f"{mw_study_id}_{archive_file}"
                 )
-                url = f"https://www.metabolomicsworkbench.org/studydownload/{k}#{raw_file}"
+                url = f"ftp://www.metabolomicsworkbench.org/Studies/{k}#{raw_file}"
                 file_path = Path(raw_file)
                 if sample_name not in data_files:
                     data_files[sample_name] = {}
@@ -713,6 +728,7 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
                     extension=ext,
                     url_list=[url],
                 )
+                data_files_map[file_id] = file
                 mhd_builder.add(file)
                 raw_data_folders.add(raw_data_name)
 
@@ -724,48 +740,107 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
                     file,
                     reverse_relationship_name="created-in",
                 )
+        # LIST ALL FILES NOT REFERENCED IN METADATA FILE
+        archived_files = mw_data.get("files", {}).get("files")
+        content_files = mw_data.get("files", {}).get("compressed_file_content")
+        for archive_file in archived_files:
+            content = content_files.get(archive_file, [])
+            for file in content:
+                raw_file = file.get("name", "").lstrip(f"{mw_study_id}/")
 
-        # raw_data_file_names = [
-        #     x for x in values if x and x.get("Metabolite") == "raw file name"
-        # ]
-        # raw_data_file_names = raw_data_file_names[0] if raw_data_file_names else {}
-        # for sample_name, filename in raw_data_file_names.items():
-        #     if sample_name == "Metabolite":
-        #         continue
-        #     raw_data_name = re.sub(r"(?i)(\.(raw|d|m))/.*$", r"\1", filename)
+                raw_data_name = re.sub(r"(?i)(\.(raw|d|m))/.*$", r"\1", raw_file)
+                if raw_file != raw_data_name:
+                    # it is folder, ignore size
+                    size = None
+                else:
+                    size = file.get("size", None)
 
-        #     if raw_data_name in raw_data_folders:
-        #         continue
-        #     k = raw_archive_names.get(sample_name)
-        #     if not k:
-        #         continue
-        #     url = f"https://www.metabolomicsworkbench.org/studydownload/{k}#{raw_data_name}"
-        #     file_path = Path(raw_data_name)
-        #     filename = file_path.name
-        #     if filename not in data_files:
-        #         data_files[filename] = {}
-        #     if raw_data_name not in data_files[filename]:
-        #         data_files[filename][raw_data_name] = []
-        #     ext = file_path.suffix
-        #     file_id = f"{k}#{raw_data_name}"
-        #     file = mhd_domain.RawDataFile(
-        #         uri=get_urn(study_id, mhd_domain.RawDataFile, file_id),
-        #         name=file_id,
-        #         extension=ext,
-        #         url_list=[url],
-        #     )
-        #     mhd_builder.add(file)
-        #     raw_data_folders.add(raw_data_name)
+                # ignore files in raw data folder
+                if raw_data_name in raw_data_folders:
+                    continue
 
-        #     data_files[filename][raw_data_name].append(file)
-        #     mhd_builder.link(
-        #         mhd_study,
-        #         "has-raw-data-file",
-        #         file,
-        #         reverse_relationship_name="created-in",
-        #     )
-        # raw_data_file_names.pop("Metabolite", None)
-        # return raw_data_file_names
+                file_id = f"{archive_file}#{raw_data_name}"
+                # ignore files already defined
+                if file_id in data_files_map:
+                    continue
+                file_item = Path(raw_data_name)
+                # ignore hidden files and ignore extensions
+                if (
+                    file_item.name.startswith((".", "~"))
+                    or file_item.suffix.lower() in IGNORE_EXTENSIONS
+                ):
+                    continue
+                is_raw_file = file_item.suffix.lower() in RAW_DATA_FILE_EXTENSIONS
+
+                url = f"ftp://www.metabolomicsworkbench.org/Studies/{archive_file}#{raw_data_name}"
+                file_path = Path(raw_file)
+                ext = file_path.suffix
+                if is_raw_file:
+                    file = mhd_domain.RawDataFile(
+                        uri=get_urn(study_id, mhd_domain.RawDataFile, file_id),
+                        name=file_id,
+                        extension=ext,
+                        url_list=[url],
+                        size=size,
+                    )
+                    raw_data_folders.add(raw_data_name)
+                else:
+                    file = mhd_domain.SupplementaryFile(
+                        uri=get_urn(study_id, mhd_domain.SupplementaryFile, file_id),
+                        name=file_id,
+                        extension=ext,
+                        url_list=[url],
+                        size=size,
+                    )
+                data_files_map[file_id] = file
+                mhd_builder.add(file)
+
+                mhd_builder.link(
+                    mhd_study,
+                    "has-supplementary-file",
+                    file,
+                    reverse_relationship_name="created-in",
+                )
+
+            if archive_file in data_files_map:
+                continue
+            extension = Path(archive_file).suffix
+            if extension.lower() in [".txt"]:
+                url = f"https://www.metabolomicsworkbench.org/studydownload/{archive_file}"
+                file = mhd_domain.ResultFile(
+                    uri=get_urn(study_id, mhd_domain.ResultFile, archive_file),
+                    name=archive_file,
+                    extension=extension,
+                    url_list=[url],
+                )
+                data_files_map[archive_file] = file
+                mhd_builder.add(file)
+                mhd_builder.link(
+                    mhd_study,
+                    "has-result-file",
+                    file,
+                    reverse_relationship_name="created-in",
+                )
+            else:
+                url = f"ftp://www.metabolomicsworkbench.org/Studies/{archive_file}"
+                file = mhd_domain.RawDataFile(
+                    uri=get_urn(study_id, mhd_domain.RawDataFile, archive_file),
+                    name=archive_file,
+                    extension=extension,
+                    url_list=[url],
+                )
+                mhd_builder.add(file)
+                data_files_map[archive_file] = file
+                mhd_builder.link(
+                    mhd_study,
+                    "has-raw-data-file",
+                    file,
+                    reverse_relationship_name="created-in",
+                )
+                if archive_file not in assay_raw_archive_names:
+                    assay_raw_archive_names[archive_file] = {}
+                assay_raw_archive_names[archive_file][assay_name] = file
+                raw_archive_names[archive_file] = file
 
     def process_study_design(
         self,
@@ -921,7 +996,7 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
                     continue
                 field_value = sample_factors.get(field) or ""
                 val_ = None
-                if field_value:
+                if field_value and field_value != "-":
                     if field_value in characteristic_values:
                         val_ = characteristic_values[field_value]
                     else:
@@ -946,6 +1021,31 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
                                 )
                             mhd_builder.add(val_)
                             characteristic_definition = next(iter(values.values()))[0]
+                            for missing in COMMON_MISSING_DATA_TERMS:
+                                if missing in values:
+                                    definition, type_, missing_val = values.get(missing)
+                                    deleted_val = mhd_builder.objects.pop(
+                                        missing_val.id_, None
+                                    )
+                                    deleted_relations = []
+                                    if deleted_val:
+                                        for key, item in mhd_builder.objects.items():
+                                            if isinstance(
+                                                item,
+                                                relationships.BaseRelationshipModel,
+                                            ) and (
+                                                item.source_ref == missing_val.id_
+                                                or item.target_ref == missing_val.id_
+                                            ):
+                                                deleted_relations.append(key)
+                                    for deleted_rel in deleted_relations:
+                                        mhd_builder.objects.pop(deleted_rel, None)
+                                    values[val_.name.lower()] = (
+                                        definition,
+                                        type_,
+                                        val_,
+                                    )
+
                             mhd_builder.link(
                                 mhd_study,
                                 "has-characteristic-definition",
@@ -973,108 +1073,6 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
                     )
                 else:
                     pass
-
-    def add_missing_characteristic_values(
-        self,
-        mhd_builder: MhDatasetBuilder,
-        mhd_study: mhd_domain.Study,
-        characteristic_name: str,
-    ):
-        characteristic_type = self.create_cv_term_object_from(
-            "characteristic-type",
-            cv=COMMON_CHARACTERISTIC_DEFINITIONS[characteristic_name],
-        )
-        mhd_builder.add(characteristic_type)
-        characteristic_definition = mhd_domain.CharacteristicDefinition(
-            repository_identifier=mhd_study.repository_identifier
-            + ":"
-            + characteristic_name,
-            name=characteristic_name,
-            characteristic_type_ref=characteristic_type.id_,
-        )
-        mhd_builder.add(characteristic_definition)
-        mhd_builder.link(
-            characteristic_definition,
-            "has-type",
-            characteristic_type,
-            reverse_relationship_name="type-of",
-        )
-        mhd_builder.link(
-            mhd_study,
-            "has-characteristic-definition",
-            characteristic_definition,
-            reverse_relationship_name="used-in",
-        )
-        characteristic_value = self.create_cv_term_object_from(
-            "characteristic-value", cv=COMMON_MISSING_DATA_TERMS["not available"]
-        )
-        mhd_builder.add(characteristic_value)
-        mhd_builder.link(
-            characteristic_definition,
-            "has-instance",
-            characteristic_value,
-            reverse_relationship_name="instance-of",
-        )
-
-    def create_default_organism_part_description(
-        self,
-        mhd_builder: MhDatasetBuilder,
-        mw_tab_data: dict[str, Any],
-        first_analysis: dict[str, Any],
-        mhd_study: mhd_domain.Study,
-        organism_part_field: None | str,
-        cv_term_suggestion: CvTermSuggestion,
-    ):
-        study_id = mhd_study.repository_identifier
-        analysis_data = first_analysis
-        subject_section: dict[str, Any] = analysis_data.get("SUBJECT", {})
-
-        characteristic_type = self.create_cv_term_object_from(
-            "characteristic-type",
-            cv=COMMON_CHARACTERISTIC_DEFINITIONS["organism part"],
-        )
-        mhd_builder.add(characteristic_type)
-        definition_name = (
-            organism_part_field.lower().replace("_", " ")
-            if organism_part_field
-            else "organism part"
-        )
-        characteristic_definition = mhd_domain.CharacteristicDefinition(
-            uri=get_urn(study_id, mhd_domain.CharacteristicDefinition, definition_name),
-            name=definition_name,
-            characteristic_type_ref=characteristic_type.id_,
-        )
-        mhd_builder.add(characteristic_definition)
-        mhd_builder.link(
-            characteristic_definition,
-            "has-type",
-            characteristic_type,
-            reverse_relationship_name="type-of",
-        )
-        mhd_builder.link(
-            mhd_study,
-            "has-characteristic-definition",
-            characteristic_definition,
-            reverse_relationship_name="used-in",
-        )
-        default_organism_part_value = self.create_cv_term_object(
-            "characteristic-value",
-            self.convert_to_cv_term_with_mapping(
-                "organism part",
-                subject_section.get("SAMPLE_SOURCE", {}),
-                cv_term_suggestion=cv_term_suggestion,
-            ),
-        )
-        if default_organism_part_value:
-            mhd_builder.add(default_organism_part_value)
-            mhd_builder.link(
-                characteristic_definition,
-                "has-instance",
-                default_organism_part_value,
-                reverse_relationship_name="instance-of",
-            )
-
-        return characteristic_definition, default_organism_part_value
 
     def create_reported_metabolites(
         self,
@@ -1255,11 +1253,14 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
         project_section: dict[str, Any] = first_analysis.get("PROJECT", {})
         project_title = project_section.get("PROJECT_TITLE", "")
         project_description = project_section.get("PROJECT_SUMMARY", "")
+        if len(project_title) < 5:
+            project_title = f"{project_title} project"
         mhd_study = build_context.mhd_study
         mhd_builder = build_context.mhd_builder
         project_doi = (
             project_section.get("DOI", "")
             .replace("http://dx.doi.org/", "")
+            .replace("https://dx.doi.org/", "")
             .replace("http://doi.org/", "")
             .replace("https://doi.org/", "")
         )
@@ -1861,7 +1862,7 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
                         )
                         values[k.lower()] = sub_item
             elif terms:
-                raise ValueError(f"Type is not supported: {terms}")
+                raise InvalidDatasetInput(f"Type is not supported: {terms}")
             characteristic_definitions[term_type] = {}
 
             if not values:
@@ -1913,7 +1914,7 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
 
         Args:
             mhd_builder (MhDatasetBuilder): graph builder
-            study_section (dict[str, Any]): STUDY section of mwTab as a dictinary
+            study_section (dict[str, Any]): STUDY section of mwTab as a dictionary
             mw_study_id (str): Metabolomics Workbench study accession. e.g., ST000001
             dataset_provider (mhd_domain.CvTermValueObject): data-provider node to assign
             repository
@@ -1924,7 +1925,8 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
         mhd_id = mw_section.get("MHD_ID", "") or mhd_id
         study_title = study_section.get("STUDY_TITLE", "")
         study_description = study_section.get("STUDY_SUMMARY", "")
-
+        if not study_description or study_description == "-":
+            study_description = study_title
         submission_date = self.convert_str_to_datetime(
             study_section.get("SUBMISSION_DATE", "")
         )
@@ -1943,6 +1945,7 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
         license = mw_section.get("LICENSE") or None
         license_url = mw_section.get("LICENSE_URL") or None
         if not license_url:
+            license = "CC BY-NC-ND 4.0"
             license_url = definitions.LICENSE_MAP.get(license or "")
         #####################################################################################
 
@@ -1956,6 +1959,7 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
             submission_date=submission_date,
             public_release_date=release_date,
             url_list=[mw_study_repository_url],
+            license_name=license,
             license=license_url,
             protocol_refs=[],
         )
@@ -2074,7 +2078,7 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
         for field in protocol_section:
             if field and protocol_section.get(field) and field not in excludes:
                 field_val = protocol_section.get(field)
-                if not field_val:
+                if not field_val or field_val == "-":
                     continue
                 # define parameter name from field name.
                 # Replace _ to space and make lowercase it
@@ -2193,6 +2197,7 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
         protocol = None
         if protocol_section:
             desc = protocol_section.get(description_field_name, "")
+            desc = desc.strip('"')
             desc = desc if len(desc) > 1 else None
             if ignore_if_no_description and not desc:
                 return protocol, protocol_type_node

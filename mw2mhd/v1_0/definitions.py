@@ -110,10 +110,53 @@ class CompressedFileItem(BaseModel):
     size: int = 0
 
 
+class UnsupportedDataset(Exception): ...
+
+
+class InvalidDatasetInput(Exception): ...
+
+
+RAW_DATA_FILE_EXTENSIONS = {
+    ".mzml",
+    ".wiff",
+    ".scan",
+    ".wiff2",
+    ".d",
+    ".raw",
+    ".cdf",
+    ".mzxml",
+    ".imzml",
+    ".m",
+    ".peg.bz2",
+    ".peg",
+}
+
+SUPPLEMENTARY_FILE_EXTENSIONS = {
+    ".txt",
+    ".xlsm",
+    ".xlsx",
+    ".xlsb",
+    ".xls",
+    ".pdf",
+    ".zip",
+    ".7z",
+    ".xml",
+    ".tsv",
+    ".tiff",
+    ".tar",
+    ".sql",
+    ".rar",
+    ".wmf",
+}
+
+IGNORE_EXTENSIONS = {".temp", ".tmp", ".~idx2", ".~idx"}
+
+
 REPOSITORY_NAME = "Metabolomics Workbench"
 
 LICENSE_MAP: dict[str, str] = {
     "CC BY 4.0": "https://creativecommons.org/licenses/by-nc-nd/4.0/deed.en/",
+    "CC BY-NC-ND 4.0": "https://creativecommons.org/licenses/by-nc-nd/4.0/deed.en/",
     "CC BY-NC-ND": "https://creativecommons.org/licenses/by-nc-nd/4.0/deed.en/",
     "": "https://creativecommons.org/licenses/by-nc-nd/4.0/deed.en/",
 }

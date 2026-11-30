@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 if __name__ == "__main__":
     configure_logging()
-    mw_study_id = "ST005363"
+    mw_study_id = "ST004083"
     mw_tab_input_root_folder = pathlib.Path(".inputs")
     mw_tab_input_folder_path = mw_tab_input_root_folder / mw_study_id
     mhd_output_path = ".outputs/mhd"
@@ -54,6 +54,7 @@ if __name__ == "__main__":
     )
     mhd_file_path = f"{mhd_output_path}/{mw_study_id}.mhd.json"
     announcement_file_path = f"{mhd_output_path}/{mw_study_id}.announcement.json"
+
     file_bytes = pathlib.Path(mhd_file_path).read_bytes()
     mhd_metadata_file_hashes = get_file_hashes(file_bytes)
     mhd_file = json.loads(file_bytes)

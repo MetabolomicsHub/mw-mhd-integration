@@ -17,9 +17,9 @@ class Mw2MhdConfiguration(BaseModel):
         "https://www.metabolomicsworkbench.org/data/mhd-annoucement.php?MHD_ID="
     )
 
-    default_dataset_license: str = "CC BY-NC-ND"
+    default_dataset_license: str = "CC BY-NC-ND 4.0"
     dataset_licenses: dict[str, str] = {
-        "CC BY-NC-ND": "https://creativecommons.org/licenses/by-nc-nd/4.0/deed.en/",
+        "CC BY-NC-ND 4.0": "https://creativecommons.org/licenses/by-nc-nd/4.0/deed.en/",
         "": "https://creativecommons.org/licenses/by-nc-nd/4.0/deed.en/",
     }
 

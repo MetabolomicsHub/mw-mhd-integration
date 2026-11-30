@@ -70,15 +70,23 @@ class StudyFiles(BaseModel):
     compressed_file_content: dict[str, list[CompressedFileItem]] = {}
 
 
-def fetch_all_available_mw_studies() -> list[str]:
+def fetch_all_available_mw_studies(
+    reversed: bool = True,
+    username: None | str = None,
+    password: None | str = None,
+    mw_server_url: str = "https://www.metabolomicsworkbench.org",
+) -> list[str]:
+    auth = None
+    if username:
+        auth = (username, password)
     try:
-        url = "https://www.metabolomicsworkbench.org/rest/study/study_id/ST/available"
-        response = httpx2.get(url, timeout=120)
+        url = f"{mw_server_url.rstrip('/')}/rest/study/study_id/ST/available"
+        response = httpx2.get(url, auth=auth, timeout=120)
         response.raise_for_status()
         data = get_response_json(response.text)
 
         studies = list({x.get("study_id") for x in data[0].values()} if data else set())
-        studies.sort(reverse=True)
+        studies.sort(reverse=reversed)
         return studies
     except Exception as ex:
         logger.error(ex)
@@ -202,6 +210,7 @@ def fetch_mw_analysis(
     password: None | str = None,
     mw_server_url: str = "https://www.metabolomicsworkbench.org",
 ) -> None:
+    url = f"{mw_server_url.rstrip('/')}/rest/study/study_id/{study_id}/{suffix}"
     try:
         study_path: Path = Path(output_folder_path)
         study_path.mkdir(parents=True, exist_ok=True)
@@ -211,7 +220,7 @@ def fetch_mw_analysis(
             files = list(study_path.glob(f"{study_id}_AN*.json"))
             if len(files) > 0:
                 return
-        url = f"{mw_server_url.rstrip('/')}/rest/study/study_id/{study_id}/{suffix}"
+
         auth = None
         if username:
             auth = (username, password)
@@ -219,15 +228,21 @@ def fetch_mw_analysis(
         response.raise_for_status()
         if response.text:
             result = get_response_json(response.text)
-            for analysis in result:
+            for idx, analysis in enumerate(result):
                 analysis_id = analysis.get("METABOLOMICS WORKBENCH", {}).get(
                     "ANALYSIS_ID"
                 )
+                if not analysis_id:
+                    analysis_id = f"AN00000-{idx}"
+                    analysis.get("METABOLOMICS WORKBENCH", {})["ANALYSIS_ID"] = (
+                        f"AN00000-{idx}"
+                    )
                 analysis_path = study_path / f"{study_id}_{analysis_id}.json"
                 with analysis_path.open("w") as f:
                     json.dump(analysis, f, indent=2)
     except Exception as ex:
         logger.error("%s: %s", study_id, ex)
+        raise TypeError(url, study_id, str(ex))
 
 
 def fetch_mw_study_files(
@@ -238,6 +253,7 @@ def fetch_mw_study_files(
     password: None | str = None,
     mw_server_url: str = "https://www.metabolomicsworkbench.org",
 ) -> None | StudyFiles:
+    url = f"{mw_server_url.rstrip('/')}/data/study_files.php?STUDY_ID={study_id}"
     try:
         study_path = output_folder_path / Path(f"{study_id}_files.json")
         if not force and study_path.exists():
@@ -250,9 +266,7 @@ def fetch_mw_study_files(
             auth = None
             if username:
                 auth = (username, password)
-            url = (
-                f"{mw_server_url.rstrip('/')}/data/study_files.php?STUDY_ID={study_id}"
-            )
+
             response = httpx2.get(url, auth=auth, timeout=20)
             response.raise_for_status()
             data_list = get_response_json(response.text)
@@ -268,7 +282,7 @@ def fetch_mw_study_files(
 
         traceback.print_exc()
         logger.error("%s: %s", study_id, ex)
-        return None
+        raise TypeError(url, study_id, str(ex))
 
 
 def fetch_mw_study_summary(
@@ -279,6 +293,7 @@ def fetch_mw_study_summary(
     password: None | str = None,
     mw_server_url: str = "https://www.metabolomicsworkbench.org",
 ) -> None | StudySummary:
+    url = f"{mw_server_url.rstrip('/')}/rest/study/study_id/{study_id}/summary"
     try:
         study_path = output_folder_path / Path(f"{study_id}_summary.json")
         if not force and study_path.exists():
@@ -293,7 +308,7 @@ def fetch_mw_study_summary(
             auth = None
             if username:
                 auth = (username, password)
-            url = f"{mw_server_url.rstrip('/')}/rest/study/study_id/{study_id}/summary"
+
             response = httpx2.get(url, auth=auth, timeout=20)
             response.raise_for_status()
             data_list = get_response_json(response.text)
@@ -308,8 +323,8 @@ def fetch_mw_study_summary(
         import traceback
 
         traceback.print_exc()
-        logger.error("%s: %s", study_id, ex)
-        return None
+        logger.error("%s: %s", url, ex)
+        raise TypeError(url, study_id, str(ex))
 
 
 def download_mhd_file(
@@ -320,6 +335,8 @@ def download_mhd_file(
     password: None | str = None,
     mw_server_url: str = "https://www.metabolomicsworkbench.org",
 ) -> None | str:
+    url = f"{mw_server_url.rstrip('/')}/data/mhd.php"
+    params = {"MHD_ID": study_id}
     try:
         study_path = Path(output_file_path)
         if not force and study_path.exists():
@@ -334,24 +351,21 @@ def download_mhd_file(
             auth = None
             if username:
                 auth = (username, password)
-            params = {"MHD_ID": study_id}
-            url = f"{mw_server_url.rstrip('/')}/data/mhd.php"
+
             response = httpx2.get(url, auth=auth, params=params, timeout=20)
             response.raise_for_status()
             data_list = get_response_json(response.text)
             if not data_list or not isinstance(data_list, list):
-                return None
+                raise TypeError(url, study_id, "Empty Response")
             data = data_list[0]
             with study_path.open("w") as f:
                 json.dump({"summary": data}, f, indent=4)
             return StudySummary.model_validate(data)
 
     except Exception as ex:
-        import traceback
-
-        traceback.print_exc()
         logger.error("%s: %s", study_id, ex)
-        return None
+        url = f"{url}?MHD_ID={study_id}"
+        raise TypeError(url, study_id, str(ex))
 
 
 def download_mhd_announcement_file(
@@ -362,6 +376,8 @@ def download_mhd_announcement_file(
     password: None | str = None,
     mw_server_url: str = "https://www.metabolomicsworkbench.org",
 ) -> None | str:
+    params = {"MHD_ID": study_id}
+    url = f"{mw_server_url.rstrip('/')}/data/mhd-announcement.php"
     try:
         study_path = Path(output_file_path)
         if not force and study_path.exists():
@@ -375,24 +391,21 @@ def download_mhd_announcement_file(
         else:
             if username:
                 auth = (username, password)
-            params = {"MHD_ID": study_id}
-            url = f"{mw_server_url.rstrip('/')}/data/mhd-announcement.php"
+
             response = httpx2.get(url, params=params, auth=auth, timeout=20)
             response.raise_for_status()
             data_list = get_response_json(response.text)
             if not data_list or not isinstance(data_list, list):
-                return None
+                raise TypeError(url, study_id, "Empty Response")
             data = data_list[0]
             with study_path.open("w") as f:
                 json.dump({"summary": data}, f, indent=4)
             return StudySummary.model_validate(data)
 
     except Exception as ex:
-        import traceback
-
-        traceback.print_exc()
         logger.error("%s: %s", study_id, ex)
-        return None
+        url = f"{url}?MHD_ID={study_id}"
+        raise TypeError(url, study_id, str(ex))
 
 
 def group_duplicates(pairs):
@@ -429,6 +442,14 @@ def patch_json_text(text):
 
 
 def get_response_json(result: str):
-    result = patch_json_text(result)
+    data = json.loads(result)
+    if isinstance(data, list):
+        return data
+    else:
+        return [data]
 
-    return json.loads(result, object_pairs_hook=group_duplicates)
+
+# def get_response_json(result: str):
+#     result = patch_json_text(result)
+
+#     return json.loads(result, object_pairs_hook=group_duplicates)

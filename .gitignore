@@ -6,7 +6,7 @@ __pycache__/
 *.py[cod]
 *$py.class
 .test-output/
-.inputs/
+.inputs*/
 # C extensions
 *.so
 
