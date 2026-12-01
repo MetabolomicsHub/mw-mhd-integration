@@ -1,3 +1,9 @@
+## v0.1.1 (2026-12-01)
+
+### Fix
+
+- command message updates and documentation
+
 ## v0.1.0 (2026-11-30)
 
 ### Feat
