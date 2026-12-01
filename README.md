@@ -12,7 +12,7 @@ pip uninstall mw-mhd-integration -y
 pip install mw-mhd-integration
 
 mw-mhd-cli --version
-#mw-mhd-cli, version v0.1.1
+#mw-mhd-cli, version v0.1.2
 ```
 
 ### Legacy study workflow (on test MHD server)
@@ -21,17 +21,19 @@ mw-mhd-cli --version
 # Set parameter values
 # If it is private study, update MW_SERVER_URL, MW_REST_API_USERNAME and MW_REST_API_PASSWORD
 # Files will be stored on mhd-files folder by default
-export MW_STUDY_ID=ST005293
+export MW_STUDY_ID=ST001000
 export MW_SERVER_URL=<define it, such as https://www.metabolomicsworkbench.org, http://dev.metabolomicsworkbench.org:XXXX>
 export MW_REST_API_USERNAME=<define it for private studies>
 export MW_REST_API_PASSWORD=<define it for private studies>
+export MW_API_TOKEN=<define it>
+
+
 export MHD_INPUT_DIR=mhd-files/$MW_STUDY_ID/inputs
 export MHD_OUTPUT_DIR=mhd-files/$MW_STUDY_ID/outputs
 export MHD_FILE_URL=https://www.metabolomicsworkbench.org/data/mhd.php?MHD_ID=$MW_STUDY_ID
 export MHD_FILE_NAME=$MW_STUDY_ID.mhd.json
 export ANNOUNCEMENT_FILE_NAME=$MW_STUDY_ID.announcement.json
 export ANNOUNCEMENT_REASON="First release"
-export MW_API_TOKEN=mhd_1821555508_6644a10a-5238-418a-944f-85a08a4dfcf4
 export MHD_SERVER_URL=https://www.metabolomicshub.org/test/api/submission
 
 
