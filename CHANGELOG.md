@@ -1,3 +1,9 @@
+## v0.1.3 (2026-12-01)
+
+### Fix
+
+- documentation updates
+
 ## v0.1.2 (2026-12-01)
 
 ### Fix

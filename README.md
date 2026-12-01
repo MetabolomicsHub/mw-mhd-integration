@@ -12,7 +12,7 @@ pip uninstall mw-mhd-integration -y
 pip install mw-mhd-integration
 
 mw-mhd-cli --version
-#mw-mhd-cli, version v0.1.2
+#mw-mhd-cli, version v0.1.3
 ```
 
 ### Legacy study workflow (on test MHD server)

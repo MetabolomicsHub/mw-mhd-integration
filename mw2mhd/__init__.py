@@ -1,4 +1,4 @@
-__version__ = "v0.1.2"
+__version__ = "v0.1.3"
 
 import pathlib
 import sys
