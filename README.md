@@ -259,6 +259,21 @@ mw-mhd-cli client \
 
 ```
 
+### MW Protocol Field Mappings in MHD file
+
+```
+mass spectrometry:
+instrument name -> mass spectrometry instrument
+instrument type -> instrument class
+ms type -> ionization type
+ion mode -> acquisition polarity
+
+chromatography:
+instrument name -> chromatography instrument
+column name -> chromatography column
+chromatography type -> chromatography separation
+```
+
 ## Development Environment
 
 Development environment for linux or mac
