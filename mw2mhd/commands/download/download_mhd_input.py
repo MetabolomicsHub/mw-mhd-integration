@@ -27,6 +27,7 @@ def download_mhd_input_task(
 ):
     """Download a study's input files for conversion to MHD."""
     context = ctx.parent.obj
+    url = context.get("mw_server_url")
     data = prepare_input_folder(
         mw_study_id,
         output_folder_path=Path(output_dir),
@@ -37,4 +38,4 @@ def download_mhd_input_task(
     if not data:
         click.echo(f"{mw_study_id} failed.")
         sys.exit(1)
-    click.echo(f"{mw_study_id} is downloaded")
+    click.echo(f"{mw_study_id} is downloaded from {url} and saved to {output_dir}.")

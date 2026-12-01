@@ -30,6 +30,7 @@ def download_mhd_announcement_file_task(
     """Download an MHD announcement file by accession."""
     context = ctx.parent.obj
     Path(output_file_path).parent.mkdir(parents=True, exist_ok=True)
+    url = context.get("mw_server_url")
     data = download_mhd_announcement_file(
         mhd_id,
         output_file_path=output_file_path,
@@ -40,4 +41,4 @@ def download_mhd_announcement_file_task(
     if not data:
         click.echo(f"{mhd_id} failed.")
         sys.exit(1)
-    click.echo(f"{mhd_id} is downloaded")
+    click.echo(f"{mhd_id} is downloaded from {url} and saved to {output_file_path}.")

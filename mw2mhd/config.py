@@ -14,7 +14,7 @@ class Mw2MhdConfiguration(BaseModel):
     )
     mhd_file_url: str = "https://www.metabolomicsworkbench.org/data/mhd.php?MHD_ID="
     announcement_file_url: str = (
-        "https://www.metabolomicsworkbench.org/data/mhd-annoucement.php?MHD_ID="
+        "https://www.metabolomicsworkbench.org/data/mhd_announcement.php?MHD_ID="
     )
 
     default_dataset_license: str = "CC BY-NC-ND 4.0"

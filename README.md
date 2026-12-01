@@ -1,5 +1,264 @@
 # Metabolomics Workbench - MHD Model Integration Framework
 
+## Quickstart
+
+If you have a python environment (>=3.12) on your local, you may use it or create a virtual one.
+
+```bash
+# uninstall previous versions
+pip uninstall mw-mhd-integration -y
+
+# installed the latest version
+pip install mw-mhd-integration
+
+mw-mhd-cli --version
+#mw-mhd-cli, version v0.1.0
+```
+
+### Legacy study workflow (on test MHD server)
+
+```bash
+# Set parameter values
+# If it is private study, update MW_SERVER_URL, MW_REST_API_USERNAME and MW_REST_API_PASSWORD
+# Files will be stored on mhd-files folder by default
+export MW_STUDY_ID=ST005293
+export MW_SERVER_URL=<define it, such as https://www.metabolomicsworkbench.org, http://dev.metabolomicsworkbench.org:XXXX>
+export MW_REST_API_USERNAME=<define it for private studies>
+export MW_REST_API_PASSWORD=<define it for private studies>
+export MHD_INPUT_DIR=mhd-files/$MW_STUDY_ID/inputs
+export MHD_OUTPUT_DIR=mhd-files/$MW_STUDY_ID/outputs
+export MHD_FILE_URL=https://www.metabolomicsworkbench.org/data/mhd.php?MHD_ID=$MW_STUDY_ID
+export MHD_FILE_NAME=$MW_STUDY_ID.mhd.json
+export ANNOUNCEMENT_FILE_NAME=$MW_STUDY_ID.announcement.json
+export ANNOUNCEMENT_REASON="First release"
+export MW_API_TOKEN=mhd_1821555508_6644a10a-5238-418a-944f-85a08a4dfcf4
+export MHD_SERVER_URL=https://www.metabolomicshub.org/test/api/submission
+
+
+mkdir -p $MHD_INPUT_DIR
+mkdir -p $MHD_OUTPUT_DIR
+
+################################################################
+# Download a legacy study.
+################################################################
+mw-mhd-cli download \
+  --mw-server-url "$MW_SERVER_URL" \
+  --username "$MW_REST_API_USERNAME" \
+  --password "$MW_REST_API_PASSWORD" \
+  mhd-converter-input \
+  --mw-study-id $MW_STUDY_ID \
+  --output-dir $MHD_INPUT_DIR
+
+################################################################
+# Verify the downloaded files
+################################################################
+ls -al $MHD_INPUT_DIR
+
+################################################################
+# Convert MW study metadata to MHD file
+################################################################
+mw-mhd-cli convert to-mhd-legacy-file \
+  --mw-study-id $MW_STUDY_ID \
+  --input-dir $MHD_INPUT_DIR \
+  --output-dir $MHD_OUTPUT_DIR \
+  --output-filename $MHD_FILE_NAME
+
+################################################################
+# Verify created mhd file and logs
+################################################################
+ls -al $MHD_OUTPUT_DIR
+
+################################################################
+# Validate MHD file
+################################################################
+mw-mhd-cli validate mhd \
+  --output-file-path "$MHD_OUTPUT_DIR/$MW_STUDY_ID.mhd_errors.json" \
+  "$MHD_OUTPUT_DIR/$MHD_FILE_NAME"
+
+################################################################
+# View MHD validation status and errors (if exist)
+################################################################
+cat $MHD_OUTPUT_DIR/$MW_STUDY_ID.mhd_errors.json
+
+################################################################
+#***************************************************************
+# * If there are errors, fix the dataset metadata and run again
+#***************************************************************
+################################################################
+
+################################################################
+# Create announcement file
+################################################################
+mw-mhd-cli create announcement \
+  --mhd-common-data-file-path $MHD_OUTPUT_DIR/$MHD_FILE_NAME \
+  --target-mhd-common-data-file-url "$MHD_FILE_URL" \
+  --output-dir "$MHD_OUTPUT_DIR" \
+  --output-filename $ANNOUNCEMENT_FILE_NAME
+
+ls -al $MHD_OUTPUT_DIR
+
+################################################################
+# Create announcement file
+################################################################
+
+mw-mhd-cli validate announcement \
+  --output-file-path $MHD_OUTPUT_DIR/$MW_STUDY_ID.announcement_errors.json \
+  $MHD_OUTPUT_DIR/$ANNOUNCEMENT_FILE_NAME
+
+################################################################
+# View Announcement validation status and errors (if exist)
+################################################################
+cat $MHD_OUTPUT_DIR/$MW_STUDY_ID.announcement_errors.json
+
+
+################################################################
+# After a study is public or its new revision:
+# 1- Update MW database (release date, etc.),
+# 2- Re-run all previous commands
+# 3- Upload MHD and Announcement files on server
+# 4- Make announcement with the following command
+# Announcement will fail if $MHD_FILE_URL is not accessible.
+################################################################
+mw-mhd-cli client \
+  --mhd-server-url $MHD_SERVER_URL \
+  announce \
+  --dataset-repository-identifier $MW_STUDY_ID \
+  --mhd-id $MW_STUDY_ID \
+  --announcement-reason "$ANNOUNCEMENT_REASON" \
+  --announcement-file-path $MHD_OUTPUT_DIR/$ANNOUNCEMENT_FILE_NAME \
+  --api-token $MW_API_TOKEN
+
+```
+
+### MS MHD study workflow (on test MHD server)
+
+```bash
+# Set parameter values
+# If it is private study, update MW_SERVER_URL, MW_REST_API_USERNAME and MW_REST_API_PASSWORD
+# Files will be stored on mhd-files folder by default
+export MW_STUDY_ID=ST005363
+export MW_SERVER_URL=<define it, for example http://dev.metabolomicsworkbench.org:XXXX>
+export MW_REST_API_USERNAME=<define it>
+export MW_REST_API_PASSWORD=<define it>
+export MHD_INPUT_DIR=mhd-files/$MW_STUDY_ID/inputs
+export MHD_OUTPUT_DIR=mhd-files/$MW_STUDY_ID/outputs
+export ANNOUNCEMENT_REASON="First release"
+export MW_API_TOKEN=<define it>
+export MHD_SERVER_URL=https://www.metabolomicshub.org/test/api/submission
+
+
+mkdir -p $MHD_INPUT_DIR
+mkdir -p $MHD_OUTPUT_DIR
+
+################################################################
+# Get an MHD accession for the study
+################################################################
+
+mw-mhd-cli client \
+  --mhd-server-url $MHD_SERVER_URL \
+  fetch-mhd-accession \
+  --dataset-repository-identifier $MW_STUDY_ID \
+  --accession-type mhd \
+  --api-token $MW_API_TOKEN
+
+export MHD_ID=<set MHD accession returned from previous command>
+export MHD_FILE_URL=https://www.metabolomicsworkbench.org/data/mhd.php?MHD_ID=$MHD_ID
+export MHD_FILE_NAME=$MHD_ID.mhd.json
+export ANNOUNCEMENT_FILE_NAME=$MHD_ID.announcement.json
+
+
+################################################################
+# Download the study.
+################################################################
+mw-mhd-cli download \
+  --mw-server-url "$MW_SERVER_URL" \
+  --username "$MW_REST_API_USERNAME" \
+  --password "$MW_REST_API_PASSWORD" \
+  mhd-converter-input \
+  --mw-study-id $MW_STUDY_ID \
+  --output-dir $MHD_INPUT_DIR
+
+################################################################
+# Verify the downloaded files
+################################################################
+ls -al $MHD_INPUT_DIR
+
+################################################################
+# Convert MW study metadata to MHD file
+################################################################
+mw-mhd-cli convert to-mhd-ms-file \
+  --mhd-id $MHD_ID \
+  --mw-study-id $MW_STUDY_ID \
+  --input-dir $MHD_INPUT_DIR \
+  --output-dir $MHD_OUTPUT_DIR \
+  --output-filename $MHD_FILE_NAME
+
+################################################################
+# Verify created mhd file and logs
+################################################################
+ls -al $MHD_OUTPUT_DIR
+
+################################################################
+# Validate MHD file
+################################################################
+mw-mhd-cli validate mhd \
+  --output-file-path "$MHD_OUTPUT_DIR/$MW_STUDY_ID.mhd_errors.json" \
+  "$MHD_OUTPUT_DIR/$MHD_FILE_NAME"
+
+################################################################
+# View MHD validation status and errors (if exist)
+################################################################
+cat $MHD_OUTPUT_DIR/$MW_STUDY_ID.mhd_errors.json
+
+################################################################
+#***************************************************************
+# * If there are errors, fix the dataset metadata and run again
+#***************************************************************
+################################################################
+
+################################################################
+# Create announcement file
+################################################################
+mw-mhd-cli create announcement \
+  --mhd-common-data-file-path $MHD_OUTPUT_DIR/$MHD_FILE_NAME \
+  --target-mhd-common-data-file-url "$MHD_FILE_URL" \
+  --output-dir "$MHD_OUTPUT_DIR" \
+  --output-filename $ANNOUNCEMENT_FILE_NAME
+
+ls -al $MHD_OUTPUT_DIR
+
+################################################################
+# Create announcement file
+################################################################
+
+mw-mhd-cli validate announcement \
+  --output-file-path $MHD_OUTPUT_DIR/$MW_STUDY_ID.announcement_errors.json \
+  $MHD_OUTPUT_DIR/$ANNOUNCEMENT_FILE_NAME
+
+################################################################
+# View Announcement validation status and errors (if exist)
+################################################################
+cat $MHD_OUTPUT_DIR/$MW_STUDY_ID.announcement_errors.json
+
+################################################################
+# After a study is public or its new revision:
+# 1- Update MW database (release date, etc.),
+# 2- Re-run all previous commands
+# 3- Upload MHD and Announcement files on server
+# 4- Make announcement with the following command
+# Announcement will fail if $MHD_FILE_URL is not accessible.
+################################################################
+mw-mhd-cli client \
+  --mhd-server-url $MHD_SERVER_URL \
+  announce \
+  --dataset-repository-identifier $MW_STUDY_ID \
+  --mhd-id $MHD_ID \
+  --announcement-reason "$ANNOUNCEMENT_REASON" \
+  --announcement-file-path $MHD_OUTPUT_DIR/$ANNOUNCEMENT_FILE_NAME \
+  --api-token $MW_API_TOKEN
+
+```
+
 ## Development Environment
 
 Development environment for linux or mac
@@ -28,7 +287,7 @@ cd mw-mhd-integration
 uv python install 3.12
 
 # install python dependencies
-uv sync
+uv sync --group dev
 
 # install pre-commit to check repository integrity and format checking
 uv run pre-commit

@@ -34,7 +34,7 @@ logger = logging.getLogger(__name__)
 @click.option(
     "--output-filename",
     default=None,
-    help="MHD filename (e.g., MHD000001_mhd.json, ST000001_mhd.json)",
+    help="MHD filename (e.g., MHD000001.mhd.json, ST000001.mhd.json)",
 )
 @click.option(
     "--ontology-lookup-db-path",

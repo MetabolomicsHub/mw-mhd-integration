@@ -38,6 +38,7 @@ tag_format = "v$major.$minor.$patch"
 version_files = [
     "pyproject.toml:version",
     "mw2mhd/__init__.py:__version__",
+    "README.md:mw-mhd-cli, version",
 ]
 bump_message = "bump: version $current_version -> $new_version"
 update_changelog_on_bump = true
