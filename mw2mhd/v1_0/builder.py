@@ -49,6 +49,26 @@ logger = logging.getLogger(__name__)
 T = TypeVar("T", bound=MhDatasetBaseProfile_v1_0)
 
 
+def metabolite_records_from_json(
+    document: object, source: Path
+) -> dict[str, dict[str, Any]]:
+    """Accept the downloader's wrapper and older, flat Workbench exports."""
+    if not isinstance(document, dict):
+        raise InvalidDatasetInput(
+            f"{source.name}: expected a JSON object for metabolites"
+        )
+    records = document.get("metabolites", document)
+    if records == []:  # The downloader can write an empty list inside its wrapper.
+        return {}
+    if not isinstance(records, dict) or not all(
+        isinstance(value, dict) for value in records.values()
+    ):
+        raise InvalidDatasetInput(
+            f"{source.name}: expected an object of metabolite records"
+        )
+    return records
+
+
 class BuildContext[T: MhDatasetBaseProfile_v1_0](BaseModel):
     model_config = ConfigDict(arbitrary_types_allowed=True)
     mw_study_id: str
@@ -119,7 +139,7 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
             elif file.name.startswith(f"{mw_study_id}_files"):
                 mw_data["files"] = json_data.get("files", {})
             elif file.name.startswith(f"{mw_study_id}_metabolites"):
-                mw_data["metabolites"] = json_data
+                mw_data["metabolites"] = metabolite_records_from_json(json_data, file)
             elif file.name.startswith(f"{mw_study_id}_summary"):
                 mw_data["summary"] = json_data.get("summary", {})
             else:
