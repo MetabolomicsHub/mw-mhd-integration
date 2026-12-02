@@ -923,12 +923,11 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
         # create factor definitions and factor values
         run_configs = protocol_run_configs.get(analysis_list[0]) or []
         run_config_refs = [x.id_ for x in run_configs]
-        characteristic_field_names = {}
-        # check 'sample source' or tissue column is defined in study design section
-        # If it is defined use it organism part value
-        if sample_factors_section:
-            # try to identify which field is the best candidate for organism part
-            sample_factors = sample_factors_section[0].get("Factors", {})
+        for idx, item in enumerate(sample_factors_section, start=0):
+            # Read this sample's values, not the first sample's values. Find the
+            # available columns per row because later rows can add or omit them.
+            sample_factors = item.get("Factors") or {}
+            characteristic_field_names = {}
             for field_type, selection in [
                 ("organism", ("species", "organism")),
                 ("organism part", ("sample source", "tissue")),
@@ -936,14 +935,10 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
                 ("cell type", ("cell type", "celltype")),
             ]:
                 for k in sample_factors:
-                    k = k.replace("_", " ")
-                    if k.lower() in selection:
+                    if k.replace("_", " ").strip().lower() in selection:
+                        # Keep the original key for lookup (e.g. Sample_source).
                         characteristic_field_names[field_type] = k
                         break
-                # if field_type not in characteristic_field_names:
-                #     characteristic_field_names[field_type] = "not available"
-
-        for idx, item in enumerate(sample_factors_section, start=0):
             sample_id = item.get("Sample ID", "")
             sample_id = sample_id if sample_id.replace("-", "") else ""
 
