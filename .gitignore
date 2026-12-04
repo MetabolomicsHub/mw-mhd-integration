@@ -40,6 +40,8 @@ MANIFEST
 pip-log.txt
 pip-delete-this-directory.txt
 
+
+
 # Unit test / coverage reports
 htmlcov/
 .tox/
@@ -203,3 +205,4 @@ cython_debug/
 .DS_Store
 legacy.txt
 .claude/
+interrogate-me/

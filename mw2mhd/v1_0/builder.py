@@ -49,6 +49,26 @@ logger = logging.getLogger(__name__)
 T = TypeVar("T", bound=MhDatasetBaseProfile_v1_0)
 
 
+def metabolite_records_from_json(
+    document: object, source: Path
+) -> dict[str, dict[str, Any]]:
+    """Accept the downloader's wrapper and older, flat Workbench exports."""
+    if not isinstance(document, dict):
+        raise InvalidDatasetInput(
+            f"{source.name}: expected a JSON object for metabolites"
+        )
+    records = document.get("metabolites", document)
+    if records == []:  # The downloader can write an empty list inside its wrapper.
+        return {}
+    if not isinstance(records, dict) or not all(
+        isinstance(value, dict) for value in records.values()
+    ):
+        raise InvalidDatasetInput(
+            f"{source.name}: expected an object of metabolite records"
+        )
+    return records
+
+
 class BuildContext[T: MhDatasetBaseProfile_v1_0](BaseModel):
     model_config = ConfigDict(arbitrary_types_allowed=True)
     mw_study_id: str
@@ -119,7 +139,7 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
             elif file.name.startswith(f"{mw_study_id}_files"):
                 mw_data["files"] = json_data.get("files", {})
             elif file.name.startswith(f"{mw_study_id}_metabolites"):
-                mw_data["metabolites"] = json_data
+                mw_data["metabolites"] = metabolite_records_from_json(json_data, file)
             elif file.name.startswith(f"{mw_study_id}_summary"):
                 mw_data["summary"] = json_data.get("summary", {})
             else:
@@ -200,6 +220,7 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
             study_section,
             target_mhd_model_profile_uri=target_mhd_model_profile_uri,
             target_mhd_model_schema_uri=target_mhd_model_schema_uri,
+            summary=mw_data.get("summary"),
         )
 
         mhd_builder = MhDatasetBuilder[T](
@@ -221,6 +242,7 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
             mw_study_id,
             dataset_provider,
             mhd_id,
+            summary=mw_data.get("summary"),
         )
         build_context = BuildContext(
             mw_study_id=mw_study_id,
@@ -457,6 +479,7 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
         study_section: dict,
         target_mhd_model_profile_uri: None | str,
         target_mhd_model_schema_uri: None | str,
+        summary: None | dict = None,
     ):
         mhd_id = mw_section.get("MHD_ID", "") or mhd_id
         study_id = mw_section.get("STUDY_ID", "") or mw_study_id
@@ -483,24 +506,9 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
                 )
                 revision_date = None
 
-        release_date = mw_section.get("RELEASE_DATE") or None
-        if release_date:
-            try:
-                release_date = datetime.datetime.fromisoformat(release_date) or None
-            except Exception:
-                logger.warning("Release date information is not valid %s", release_date)
-                release_date = None
-        submission_date = mw_section.get("SUBMISSION_DATE") or None
-        if submission_date:
-            try:
-                submission_date = (
-                    datetime.datetime.fromisoformat(submission_date) or None
-                )
-            except Exception:
-                logger.warning(
-                    "Submission date information is not valid %s", submission_date
-                )
-                submission_date = None
+        submission_date, release_date = self.resolve_study_dates(
+            study_section, mw_section, summary
+        )
         if version == 1 and not revision_date:
             revision_date = release_date
         mhd_id = mhd_id if mhd_id and mhd_id.startswith("MHD") else None
@@ -903,12 +911,11 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
         # create factor definitions and factor values
         run_configs = protocol_run_configs.get(analysis_list[0]) or []
         run_config_refs = [x.id_ for x in run_configs]
-        characteristic_field_names = {}
-        # check 'sample source' or tissue column is defined in study design section
-        # If it is defined use it organism part value
-        if sample_factors_section:
-            # try to identify which field is the best candidate for organism part
-            sample_factors = sample_factors_section[0].get("Factors", {})
+        for idx, item in enumerate(sample_factors_section, start=0):
+            # Read this sample's values, not the first sample's values. Find the
+            # available columns per row because later rows can add or omit them.
+            sample_factors = item.get("Factors") or {}
+            characteristic_field_names = {}
             for field_type, selection in [
                 ("organism", ("species", "organism")),
                 ("organism part", ("sample source", "tissue")),
@@ -916,14 +923,10 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
                 ("cell type", ("cell type", "celltype")),
             ]:
                 for k in sample_factors:
-                    k = k.replace("_", " ")
-                    if k.lower() in selection:
+                    if k.replace("_", " ").strip().lower() in selection:
+                        # Keep the original key for lookup (e.g. Sample_source).
                         characteristic_field_names[field_type] = k
                         break
-                # if field_type not in characteristic_field_names:
-                #     characteristic_field_names[field_type] = "not available"
-
-        for idx, item in enumerate(sample_factors_section, start=0):
             sample_id = item.get("Sample ID", "")
             sample_id = sample_id if sample_id.replace("-", "") else ""
 
@@ -991,10 +994,20 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
             characteristic_values = {}
             # map sample source or tissue -> organism part
             # others will be sample factor
-            for field_type, field in characteristic_field_names.items():
+            sample_characteristic_values = {
+                field_type: sample_factors.get(field) or ""
+                for field_type, field in characteristic_field_names.items()
+            }
+            if "organism" not in sample_characteristic_values:
+                # Fall back to the study-level species in the SUBJECT section.
+                study_species = (first_analysis.get("SUBJECT") or {}).get(
+                    "SUBJECT_SPECIES"
+                )
+                if isinstance(study_species, str) and study_species.strip():
+                    sample_characteristic_values["organism"] = study_species.strip()
+            for field_type, field_value in sample_characteristic_values.items():
                 if not field_type:
                     continue
-                field_value = sample_factors.get(field) or ""
                 val_ = None
                 if field_value and field_value != "-":
                     if field_value in characteristic_values:
@@ -1909,6 +1922,7 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
         mw_study_id: str,
         dataset_provider: mhd_domain.CvTermValueObject,
         mhd_id: None | str = None,
+        summary: None | dict = None,
     ) -> mhd_domain.Study:
         """Create a study node, set initial property values and link to data-provider
 
@@ -1927,16 +1941,17 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
         study_description = study_section.get("STUDY_SUMMARY", "")
         if not study_description or study_description == "-":
             study_description = study_title
-        submission_date = self.convert_str_to_datetime(
-            study_section.get("SUBMISSION_DATE", "")
+        submission_date, release_date = self.resolve_study_dates(
+            study_section, mw_section, summary, warn=False
         )
-        release_date = self.convert_str_to_datetime(
-            study_section.get("RELEASE_DATE", "")
-        )
-
         if not submission_date:
+            logger.warning(
+                "Submission date is not available for %s. "
+                "Using current time as submission date.",
+                mw_study_id,
+            )
             submission_date = datetime.datetime.now(datetime.UTC)
-            release_date = submission_date
+            release_date = release_date or submission_date
         mw_study_repository_url = (
             f"{definitions.PUBLIC_MW_STUDY_URL_PREFIX}{mw_study_id}"
         )
@@ -2317,6 +2332,47 @@ class MhdDatasetBuilder_v1_0[T: MhDatasetBaseProfile_v1_0]:
             value=value,
             unit=unit_cv,
         )
+
+    def resolve_study_dates(
+        self,
+        study_section: dict,
+        mw_section: dict,
+        summary: None | dict = None,
+        warn: bool = True,
+    ) -> tuple[None | datetime.datetime, None | datetime.datetime]:
+        """Resolve (submission_date, release_date). mwTab STUDY and
+        METABOLOMICS WORKBENCH values are preferred, then the study summary
+        file (submission_date, release_date). Returns None for a missing date."""
+        summary = summary or {}
+        resolved = []
+        for name, key in (
+            ("submission", "SUBMISSION_DATE"),
+            ("release", "RELEASE_DATE"),
+        ):
+            candidates = [
+                study_section.get(key),
+                mw_section.get(key),
+                summary.get(f"{name}_date"),
+            ]
+            value = None
+            for candidate in candidates:
+                if not candidate or not isinstance(candidate, str):
+                    continue
+                if candidate.strip() in ("", "-"):
+                    continue
+                try:
+                    value = self.convert_str_to_datetime(candidate)
+                except Exception:
+                    logger.warning("%s date is not valid: %s", name, candidate)
+                    continue
+                if value:
+                    break
+            if not value and warn:
+                logger.warning(
+                    "%s date is not available in mwTab or study summary.", name
+                )
+            resolved.append(value)
+        return resolved[0], resolved[1]
 
     def convert_str_to_datetime(self, date_str: str) -> datetime.datetime:
         """
