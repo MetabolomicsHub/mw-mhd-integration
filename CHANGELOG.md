@@ -1,10 +1,8 @@
-## Unreleased
+## v0.1.4 (2026-12-04)
 
 ### Fix
 
-- Use each sample's own characteristics during conversion instead of repeating
-  the first sample's values. Recognise characteristic columns introduced in
-  later rows and preserve original keys such as `Sample_source` during lookup.
+- read study dates from summary and fall back to study species
 
 ## v0.1.3 (2026-12-01)
 
